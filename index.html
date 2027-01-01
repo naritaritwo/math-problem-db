@@ -759,6 +759,11 @@
             </div>
             <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
             <p id="search-viewer-meta"></p>
+            <div class="search-actions" aria-label="同じ問題セット内の移動">
+              <button type="button" id="search-viewer-prev" class="secondary-button" disabled>← 前の大問</button>
+              <span id="search-viewer-position" role="status" aria-live="polite"></span>
+              <button type="button" id="search-viewer-next" class="secondary-button" disabled>次の大問 →</button>
+            </div>
             <div id="search-viewer-layout"><div id="search-viewer-image-area">
             <div class="search-actions" aria-label="表示する画像">
               <button type="button" class="secondary-button search-viewer-mode" data-view="problem" aria-pressed="true">問題</button>
@@ -2104,9 +2109,11 @@
         editButton.className = "secondary-button";
         editButton.style.marginLeft = "8px";
         editButton.textContent = "大問情報を編集";
-        editButton.addEventListener("click",()=>{
-          openSearchViewer(result.id,editButton);
-          openRegisteredEditor(result.id);
+        editButton.addEventListener("click",async()=>{
+          const loading = openSearchViewer(result.id,editButton);
+          const request = searchViewerRequest;
+          await loading;
+          if(request===searchViewerRequest && searchViewerReturnButton===editButton && searchViewerCurrent?.id===result.id && editUI("panel").hidden) openRegisteredEditor(result.id);
         });
         card.appendChild(editButton);
         const printLabel = printElement("label","search-print-select");
@@ -2131,6 +2138,50 @@
     let searchViewerScroll = 0;
     let searchViewerReturnButton = null;
     let searchViewerProblemId = null;
+    let searchViewerCurrent = null;
+    let searchViewerSiblings = [];
+
+    function viewerProblemLabel(problem) {
+      return problem.original_label || ("第" + problem.order_no + "問");
+    }
+
+    function resetViewerNavigation(message="") {
+      searchViewerSiblings = [];
+      for (const direction of ["prev","next"]) {
+        const button = searchUI("viewer-"+direction);
+        button.disabled = true;
+        button.textContent = direction === "prev" ? "← 前の大問" : "次の大問 →";
+      }
+      searchUI("viewer-position").textContent = message;
+    }
+
+    function renderViewerNavigation(rows,problemId) {
+      const index = rows.findIndex(row=>row.id===problemId);
+      resetViewerNavigation();
+      if (index < 0) {
+        searchUI("viewer-position").textContent = "大問の順番を確認できませんでした。";
+        return;
+      }
+      searchViewerSiblings = rows;
+      searchUI("viewer-position").textContent = "同じセット内 "+(index+1)+" / "+rows.length;
+      for (const [direction,delta] of [["prev",-1],["next",1]]) {
+        const neighbor = rows[index+delta];
+        if (!neighbor) continue;
+        const button = searchUI("viewer-"+direction);
+        button.disabled = false;
+        button.textContent = direction === "prev" ? "← 前："+viewerProblemLabel(neighbor) : "次："+viewerProblemLabel(neighbor)+" →";
+      }
+    }
+
+    function moveSearchViewer(delta) {
+      if (!searchViewerOpen || !searchViewerCurrent || printOpen) return;
+      const index = searchViewerSiblings.findIndex(row=>row.id===searchViewerProblemId);
+      const target = index < 0 ? null : searchViewerSiblings[index+delta];
+      if (!target || !canLeaveRegisteredEditor()) return;
+      const base = searchViewerCurrent;
+      closeRegisteredEditor();
+      return loadSearchViewer(target.id,base);
+    }
 
     function setSearchViewerMode(mode) {
       if (!["problem","solution","both"].includes(mode)) return;
@@ -2146,6 +2197,10 @@
       searchViewerRequest++;
       searchViewerOpen = false;
       searchViewerProblemId = null;
+      searchViewerCurrent = null;
+      resetViewerNavigation();
+      searchUI("viewer-print").disabled = true;
+      searchUI("viewer-edit").disabled = true;
       searchUI("detail-view").hidden = true;
       searchUI("list-view").hidden = false;
       searchUI("viewer-title").textContent = "";
@@ -2160,9 +2215,15 @@
       const refresh = searchEditChanged;
       clearSearchViewer();
       const button = searchViewerReturnButton;
+      const originalId = button?.closest(".search-result")?.dataset.problemId;
+      const originalLabel = button?.textContent;
       searchViewerReturnButton = null;
       if (refresh) await runProblemSearch({keepPage:true});
-      if (button?.isConnected) button.focus({preventScroll:true});
+      const originalCard = [...searchUI("results").querySelectorAll(".search-result")]
+        .find(card=>card.dataset.problemId===originalId);
+      const returnButton = button?.isConnected ? button : [...(originalCard?.querySelectorAll("button")||[])]
+        .find(control=>control.textContent===originalLabel);
+      if (returnButton) returnButton.focus({preventScroll:true});
       window.scrollTo(0, searchViewerScroll);
     }
 
@@ -2242,30 +2303,38 @@
       const result = searchMatches.find(row => row.id === problemId);
       if (!result) return;
       clearSearchViewer();
-      const request = ++searchViewerRequest;
       searchViewerOpen = true;
-      searchViewerProblemId = problemId;
       searchViewerScroll = window.scrollY || 0;
       searchViewerReturnButton = returnButton;
       searchUI("list-view").hidden = true;
       searchUI("detail-view").hidden = false;
-      searchUI("viewer-title").textContent = [searchDataText(result.set.set_code),
-        result.problem.original_label || ("第" + result.problem.order_no + "問")].join(" ｜ ");
-      searchUI("viewer-meta").textContent = [
-        searchDataText(result.set.year, "年度"), searchDataText(result.set.source_type), result.university,
-        "主分野：" + result.primary, "難易度：" + searchDataText(result.problem.difficulty_level)
-      ].filter(Boolean).join(" ｜ ");
-      searchUI("viewer-status").textContent = "画像を読み込んでいます...";
       setSearchViewerMode("problem");
+      return loadSearchViewer(problemId,result);
+    }
+
+    // 初回の検索結果への戻り先と表示モードは、セット内を移動しても変更しない。
+    async function loadSearchViewer(problemId,base) {
+      const request = ++searchViewerRequest;
+      searchViewerProblemId = problemId;
+      searchViewerCurrent = null;
+      resetViewerNavigation("大問の順番を確認しています...");
+      searchUI("viewer-print").disabled = true;
+      searchUI("viewer-edit").disabled = true;
+      searchUI("viewer-title").textContent = searchDataText(base.set.set_code);
+      searchUI("viewer-meta").textContent = "";
+      searchUI("viewer-status").textContent = "画像を読み込んでいます...";
+      searchUI("viewer-problem-images").replaceChildren();
+      searchUI("viewer-solution-images").replaceChildren();
       window.scrollTo(0, 0);
       const active = () => request === searchViewerRequest && searchViewerOpen;
       try {
         // 一覧表示後に下書きへ戻った・削除された大問は表示しない。
         const {data:problem,error:problemError} = await client.from("math_problems")
-          .select("id, problem_set_id").eq("id",problemId).is("deleted_at",null).maybeSingle();
+          .select("id, problem_set_id, order_no, original_label, primary_field_id, difficulty_level").eq("id",problemId).eq("problem_set_id",base.set.id).is("deleted_at",null).maybeSingle();
         if (!active()) return;
         if (problemError) throw new Error("大問取得エラー");
-        if (!problem || problem.problem_set_id !== result.set.id) {
+        if (!problem || problem.problem_set_id !== base.set.id) {
+          resetViewerNavigation();
           searchUI("viewer-status").textContent = "この大問は閲覧できなくなりました。検索結果へ戻って再検索してください。";
           return;
         }
@@ -2274,9 +2343,36 @@
         if (!active()) return;
         if (setError) throw new Error("問題セット取得エラー");
         if (!set) {
+          resetViewerNavigation();
           searchUI("viewer-status").textContent = "この大問は閲覧できなくなりました。検索結果へ戻って再検索してください。";
           return;
         }
+
+        // 検索条件で除外された大問も含め、同一の登録済みセットだけを順番に取得。
+        // 取得失敗時は画像閲覧は続けられるが、前後移動は許可しない。
+        const [siblings,fields] = await Promise.all([
+          searchReadRows("math_problems","id, problem_set_id, order_no, original_label",
+            ["order_no","id"],query=>query.eq("problem_set_id",problem.problem_set_id).is("deleted_at",null)).catch(()=>null),
+          searchReadByIds("math_fields","id, name",["id"],"id",
+            problem.primary_field_id?[problem.primary_field_id]:[]).catch(()=>null)
+        ]);
+        if (!active()) return;
+        if (siblings && !siblings.some(row=>row.id===problem.id)) {
+          resetViewerNavigation();
+          searchUI("viewer-status").textContent = "この大問は閲覧できなくなりました。検索結果へ戻って再検索してください。";
+          return;
+        }
+        const result = {id:problem.id,problem,set:base.set,university:base.university,
+          primary:fields ? searchLabel(searchNameMap(fields),problem.primary_field_id) :
+            (base.id===problem.id && base.problem.primary_field_id===problem.primary_field_id ? base.primary : "名称未設定")};
+        searchViewerCurrent = result;
+        searchUI("viewer-title").textContent = printResultTitle(result);
+        searchUI("viewer-meta").textContent = [printResultSource(result),
+          "主分野："+result.primary,"難易度："+searchDataText(problem.difficulty_level)].join(" ｜ ");
+        if (siblings) renderViewerNavigation(siblings,problem.id);
+        else resetViewerNavigation("大問の順番を取得できませんでした。");
+        searchUI("viewer-print").disabled = false;
+        searchUI("viewer-edit").disabled = false;
 
         const regions = await searchReadRows("math_problem_regions",
           "id, source_file_id, page_number, crop_x, crop_y, crop_width, crop_height, display_order",
@@ -2326,6 +2422,7 @@
           : "";
       } catch (error) {
         if (!active()) return;
+        if (!searchViewerCurrent) resetViewerNavigation();
         searchUI("viewer-status").textContent = "大問の画像情報を取得できませんでした。検索結果へ戻って再度開いてください。";
         searchUI("viewer-problem-images").replaceChildren();
         searchUI("viewer-solution-images").replaceChildren();
@@ -2333,6 +2430,8 @@
     }
 
     searchUI("viewer-back").addEventListener("click", backFromSearchViewer);
+    searchUI("viewer-prev").addEventListener("click",()=>moveSearchViewer(-1));
+    searchUI("viewer-next").addEventListener("click",()=>moveSearchViewer(1));
     for (const button of document.querySelectorAll(".search-viewer-mode")) {
       button.addEventListener("click", () => setSearchViewerMode(button.dataset.view));
     }
@@ -2650,7 +2749,7 @@
     searchUI("print-open").addEventListener("click",()=>openPrint([...printSelection.values()],searchUI("print-open"),true));
     searchUI("print-clear").addEventListener("click",()=>{printSelection.clear();updatePrintSelection();});
     searchUI("viewer-print").addEventListener("click",()=>{
-      const result = searchMatches.find(row=>row.id===searchViewerProblemId);
+      const result = searchViewerCurrent;
       if (result) openPrint([result],searchUI("viewer-print"),false);
     });
     printUI("back").addEventListener("click",()=>closePrint());
@@ -2806,8 +2905,8 @@
       return {raw:problem,values:editNormalize(problem),links};
     }
     async function openRegisteredEditor(problemId) {
-      const result=searchMatches.find(row=>row.id===problemId);
-      if(!result||!searchViewerOpen||searchViewerProblemId!==problemId)return;
+      const result=searchViewerCurrent;
+      if(!result||result.id!==problemId||!searchViewerOpen||searchViewerProblemId!==problemId)return;
       if(editSaving)return;
       const request=++editRequest;
       editState=null;editDirty=false;
@@ -2907,6 +3006,8 @@
         if(!active())return;
         if(!editSame({values:saved.values,links:saved.links},desired))throw new Error("保存後の情報が一致しません。");
         editState={...old,...saved};editDirty=false;
+        searchViewerCurrent={...result,problem:{...result.problem,...saved.raw},
+          primary:searchLabel(searchNameMap(old.masters.fields),saved.values.primary_field_id)};
         editUI("score").value=saved.values.score??"";editUI("minutes").value=saved.values.baseline_minutes??"";
         searchUI("viewer-meta").textContent=[printResultSource(result),"主分野："+searchLabel(searchNameMap(old.masters.fields),saved.values.primary_field_id),
           "難易度："+searchDataText(saved.values.difficulty_level)].filter(Boolean).join(" ｜ ");
