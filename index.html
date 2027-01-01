@@ -930,6 +930,7 @@
   <p>
     問題・解答のスキャン画像を登録します。
   </p>
+  <p>PDFはまだ直接表示・分割できません。ページごとの画像に変換してから登録してください。</p>
 
   <div class="card">
 
@@ -948,7 +949,7 @@
     <input
       type="file"
       id="problem-source-file"
-      accept="image/*,.pdf"
+      accept="image/*"
       multiple
     >
   </div>
@@ -969,6 +970,8 @@
     アップロード
   </button>
 </div>
+  <p id="problem-source-result" role="status" style="white-space:pre-line;"></p>
+  <div id="problem-source-saved" style="margin-top:16px;" aria-live="polite">登録済み資料を読み込みます。</div>
   </div>
 
   <div class="card" style="margin-top:16px;">
@@ -988,7 +991,7 @@
     <input
       type="file"
       id="solution-source-file"
-      accept="image/*,.pdf"
+      accept="image/*"
       multiple
     >
   </div>
@@ -1009,6 +1012,8 @@
     アップロード
   </button>
 </div>
+  <p id="solution-source-result" role="status" style="white-space:pre-line;"></p>
+  <div id="solution-source-saved" style="margin-top:16px;" aria-live="polite">登録済み資料を読み込みます。</div>
   </div>
 
   <!-- ② 資料アップロード：操作ボタン -->
@@ -2028,6 +2033,10 @@ const resumeDraftButton =
 resumeDraftButton.addEventListener(
   "click",
   async () => {
+    if (sourceUploadInProgress) {
+      alert("資料のアップロードが完了するまでお待ちください。");
+      return;
+    }
     resetRegistrationState();
     currentProblemSetId = draftData.id;
     currentProblemSetCode = draftData.set_code;
@@ -2124,6 +2133,8 @@ if (
 　　let currentProblemId = null;
 　　let pendingProblemRegion = null;
     let registrationWarnings = [];
+    let sourceUploadInProgress = false;
+    let sourceListRequest = 0;
 
     const newSetButton = document.getElementById("register-new-set-button");
 
@@ -2144,6 +2155,7 @@ if (
           i === step ? "block" : "none";
       }
       window.scrollTo(0, 0);
+      if (step === 2) refreshSourceFileLists();
     }
 
     // 画面と編集中IDだけをリセットする。DBやStorageにはアクセスしない。
@@ -2169,7 +2181,10 @@ if (
       updateAdmissionFields();
       updateTargetFields();
 
+      sourceListRequest++;
       for (const role of ["problem", "solution"]) {
+        document.getElementById(role + "-source-saved").textContent = "登録済み資料を読み込みます。";
+        document.getElementById(role + "-source-result").textContent = "";
         document.getElementById(role + "-source-file").value = "";
         document.getElementById(role + "-source-file-info").textContent =
           "ファイルはまだ選択されていません。";
@@ -2196,7 +2211,7 @@ if (
     }
 
     newSetButton.addEventListener("click", () => {
-      if (currentProblemSetStatus !== "registered") return;
+      if (currentProblemSetStatus !== "registered" || sourceUploadInProgress) return;
       resetRegistrationState();
       showPage("register");
       showRegistrationStep(1);
@@ -5212,16 +5227,7 @@ document.getElementById("register-step-2-back-button")
 document.getElementById("register-step-3-back-button")
   .addEventListener("click", () => {
 
-    // ③ 大問分割を非表示
-    document.getElementById("register-step-3")
-      .style.display = "none";
-
-    // ② 資料アップロードを表示
-    document.getElementById("register-step-2")
-      .style.display = "block";
-
-    // ページの先頭へ移動
-    window.scrollTo(0, 0);
+    showRegistrationStep(2);
 
   });
     
@@ -5301,337 +5307,217 @@ registerStep5BackButton.addEventListener(
   }
 );
     
-    /* ===== 問題登録：問題資料ファイル選択 ===== */
+    /* ===== 問題登録：問題・解答資料アップロード ===== */
 
-const problemSourceFileInput =
-  document.getElementById("problem-source-file");
+const sourceRoles = ["problem", "solution"];
+const sourceInput = role => document.getElementById(role + "-source-file");
+const sourceInfo = role => document.getElementById(role + "-source-file-info");
+const sourceUploadButton = role => document.getElementById(role + "-source-upload-button");
+const sourceResult = role => document.getElementById(role + "-source-result");
 
-const problemSourceFileInfo =
-  document.getElementById("problem-source-file-info");
-
-const problemSourceUploadButton =
-  document.getElementById("problem-source-upload-button");
-
-problemSourceFileInput.addEventListener(
-  "change",
-  () => {
-
-    const files = Array.from(problemSourceFileInput.files);
-
-    if (files.length === 0) {
-      problemSourceFileInfo.textContent =
-        "ファイルはまだ選択されていません。";
-
-      problemSourceUploadButton.disabled = true;
-      return;
-    }
-
-    const fileNames =
-      files.map(file => file.name).join(" / ");
-
-    problemSourceFileInfo.textContent =
-      files.length + "件選択：" + fileNames;
-
-    problemSourceUploadButton.disabled = false;
-  }
-);
-
-  /* ===== 問題登録：解答・解説資料ファイル選択 ===== */
-
-const solutionSourceFileInput =
-  document.getElementById("solution-source-file");
-
-const solutionSourceFileInfo =
-  document.getElementById("solution-source-file-info");
-
-const solutionSourceUploadButton =
-  document.getElementById("solution-source-upload-button");
-
-solutionSourceFileInput.addEventListener(
-  "change",
-  () => {
-
-    const files = Array.from(solutionSourceFileInput.files);
-
-    if (files.length === 0) {
-      solutionSourceFileInfo.textContent =
-        "ファイルはまだ選択されていません。";
-
-      solutionSourceUploadButton.disabled = true;
-      return;
-    }
-
-    const fileNames =
-      files.map(file => file.name).join(" / ");
-
-    solutionSourceFileInfo.textContent =
-      files.length + "件選択：" + fileNames;
-
-    solutionSourceUploadButton.disabled = false;
-  }
-); 
-    /* ===== 問題登録：問題資料アップロード ===== */
-
-problemSourceUploadButton.addEventListener(
-  "click",
-  async () => {
-
-    if (!currentProblemSetId) {
-      alert(
-        "問題セットがまだ作成されていません。\n" +
-        "①問題セットから「次へ」で進んでください。"
-      );
-      return;
-    }
-
-    const files = Array.from(problemSourceFileInput.files);
-
-    if (files.length === 0) {
-      alert("アップロードするファイルを選択してください。");
-      return;
-    }
-
-    problemSourceUploadButton.disabled = true;
-    problemSourceUploadButton.textContent = "アップロード中...";
-
-
-
-/* 現在ログイン中のユーザーを取得 */
-const {
-  data: { user },
-  error: userError
-} = await client.auth.getUser();
-
-if (userError || !user) {
-  console.error(
-    "ユーザー情報取得エラー:",
-    userError
-  );
-
-  alert(
-    "ログインユーザーを確認できませんでした。\n" +
-    "もう一度ログインしてください。"
-  );
-
-  problemSourceUploadButton.disabled = false;
-  problemSourceUploadButton.textContent = "アップロード";
-  return;
+function updateSourceSelection(role) {
+  const files = Array.from(sourceInput(role).files);
+  sourceInfo(role).textContent = files.length
+    ? files.length + "件選択：" + files.map(file => file.name).join(" / ")
+    : "ファイルはまだ選択されていません。";
+  sourceUploadButton(role).disabled = sourceUploadInProgress || files.length === 0;
 }
 
-/* 選択された問題資料を順番に登録 */
-for (let i = 0; i < files.length; i++) {
-  const file = files[i];
+async function readSourceFileRows(setId, role) {
+  return await client.from("math_source_files")
+    .select("id, original_filename, display_order, mime_type")
+    .eq("problem_set_id", setId)
+    .eq("file_role", role)
+    .order("display_order", { ascending: true });
+}
 
-  /* RLSに合わせてユーザーIDを先頭フォルダにする */
-  const storagePath =
-    user.id + "/" +
-    currentProblemSetId + "/problem/" +
- crypto.randomUUID() +
-(file.name.includes(".")
-  ? "." + file.name.split(".").pop().toLowerCase()
-  : "");
+async function refreshSourceFileLists() {
+  const setId = currentProblemSetId;
+  const request = ++sourceListRequest;
+  await Promise.all(sourceRoles.map(async role => {
+    const area = document.getElementById(role + "-source-saved");
+    area.textContent = "登録済み資料を読み込んでいます...";
+    if (!setId) {
+      area.textContent = "登録済み資料はありません。";
+      return;
+    }
+    try {
+      const { data, error } = await readSourceFileRows(setId, role);
+      if (request !== sourceListRequest || currentProblemSetId !== setId) return;
+      if (error || !Array.isArray(data)) {
+        area.textContent = "登録済み資料を取得できませんでした。";
+        return;
+      }
+      area.textContent = "登録済み資料：" + data.length + "件";
+      if (data.length) {
+        const list = document.createElement("ol");
+        data.forEach(file => {
+          const item = document.createElement("li");
+          item.textContent = file.original_filename || "名称未設定";
+          list.appendChild(item);
+        });
+        area.appendChild(list);
+      }
+    } catch (error) {
+      if (request === sourceListRequest && currentProblemSetId === setId) {
+        area.textContent = "登録済み資料を取得できませんでした。";
+      }
+    }
+  }));
+}
 
-  const { error: uploadError } =
-    await client.storage
-      .from("math-assets")
-      .upload(storagePath, file);
+function setSourceUploadBusy(busy, activeRole) {
+  sourceUploadInProgress = busy;
+  for (const role of sourceRoles) {
+    sourceInput(role).disabled = busy;
+    sourceUploadButton(role).textContent =
+      busy && role === activeRole ? "アップロード中..." : "アップロード";
+    updateSourceSelection(role);
+  }
+  for (const id of ["register-step-2-back-button", "register-step-2-next-button", "logout-button"]) {
+    document.getElementById(id).disabled = busy;
+  }
+}
 
-  if (uploadError) {
-    console.error(
-      "問題資料アップロードエラー:",
-      uploadError
-    );
+function isSourceImage(file) {
+  const type = (file.type || "").toLowerCase();
+  if (/\.pdf$/i.test(file.name) || type === "application/pdf") return false;
+  return type.startsWith("image/") || (!type && /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?|svg)$/i.test(file.name));
+}
 
-    alert(
-      (i + 1) + "件目のファイルをアップロードできませんでした。\n" +
-      file.name + "\n" +
-      uploadError.message
-    );
+// 失敗応答でもDBに記録されている可能性があるため、そのパスを読み直す。
+// 削除はDBの明示的な拒否と記録なしを両方確認できた場合の、今回の新規ファイルに限る。
+async function reconcileSourceFile(setId, role, path, error) {
+  try {
+    const { data: rows, error: readError } = await client.from("math_source_files")
+      .select("id, problem_set_id, file_role, storage_path")
+      .eq("storage_path", path);
+    if (readError || !Array.isArray(rows)) return { state: "uncertain" };
+    if (rows.length === 1 && rows[0].problem_set_id === setId &&
+        rows[0].file_role === role && rows[0].storage_path === path) {
+      return { state: "registered" };
+    }
+    const code = String(error?.code || "");
+    const definiteRejection = /^(22|23|42)[0-9A-Z]{3}$/.test(code) ||
+      ["PGRST204", "PGRST205"].includes(code);
+    if (rows.length !== 0 || !definiteRejection) return { state: "uncertain" };
+    const { data: removed, error: removeError } = await client.storage
+      .from("math-assets").remove([path]);
+    return !removeError && Array.isArray(removed) && removed.length === 1
+      ? { state: "rolled-back" } : { state: "uncertain" };
+  } catch (error) {
+    return { state: "uncertain" };
+  }
+}
 
-    problemSourceUploadButton.disabled = false;
-    problemSourceUploadButton.textContent = "アップロード";
+async function uploadSourceFiles(role) {
+  if (sourceUploadInProgress) return;
+  const setId = currentProblemSetId;
+  const label = role === "problem" ? "問題資料" : "解答・解説資料";
+  if (!setId) {
+    alert("①で問題セットを保存してから進んでください。");
+    return;
+  }
+  const input = sourceInput(role);
+  const files = Array.from(input.files);
+  if (!files.length) return;
+  if (files.some(file => !isSourceImage(file))) {
+    sourceResult(role).textContent = "画像のみ登録できます。PDFはページごとの画像に変換してください。";
+    alert(sourceResult(role).textContent);
+    input.value = "";
+    updateSourceSelection(role);
     return;
   }
 
-  /* Storage上のファイル情報をDBへ登録 */
-  const { error: sourceFileError } =
-    await client
-      .from("math_source_files")
-      .insert({
-        problem_set_id: currentProblemSetId,
-        file_role: "problem",
-        storage_path: storagePath,
+  let completed = 0;
+  let notice = "";
+  setSourceUploadBusy(true, role);
+  sourceResult(role).textContent = label + "を登録しています...";
+  try {
+    const { data: { user } = {}, error: userError } = await client.auth.getUser();
+    if (userError || !user) {
+      notice = "ログインユーザーを確認できません。登録は開始していません。";
+      return;
+    }
+    const { data: existing, error: existingError } = await readSourceFileRows(setId, role);
+    if (existingError || !Array.isArray(existing)) {
+      notice = "登録済み資料の取得に失敗しました。重複・表示順の誤りを防ぐため登録は開始していません。";
+      return;
+    }
+    let order = existing.reduce((max, file) =>
+      Number.isInteger(file.display_order) ? Math.max(max, file.display_order) : max, -1) + 1;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const extension = file.name.includes(".")
+        ? "." + file.name.split(".").pop().toLowerCase() : "";
+      const path = user.id + "/" + setId + "/" + role + "/" + crypto.randomUUID() + extension;
+      // 既存ファイルを上書きしない。
+      const { error: uploadError } = await client.storage.from("math-assets")
+        .upload(path, file, { upsert: false });
+      if (uploadError) {
+        notice = "「" + file.name + "」のアップロードに失敗しました。\n" +
+          "結果が不明な場合は登録済み一覧を確認し、同じ資料をすぐに再登録しないでください。";
+        break;
+      }
+
+      const metadata = {
+        problem_set_id: setId,
+        file_role: role,
+        storage_path: path,
         original_filename: file.name,
         mime_type: file.type || null,
         file_size_bytes: file.size,
-        display_order: i
-      });
-
-  if (sourceFileError) {
-    console.error(
-      "問題資料DB登録エラー:",
-      sourceFileError
-    );
-
-    alert(
-      file.name + " はStorageに保存されましたが、\n" +
-      "データベースへの登録に失敗しました。\n" +
-      sourceFileError.message
-    );
-
-    problemSourceUploadButton.disabled = false;
-    problemSourceUploadButton.textContent = "アップロード";
-    return;
+        display_order: order
+      };
+      let registered = false;
+      let metadataError = null;
+      try {
+        const { data, error } = await client.from("math_source_files")
+          .insert(metadata)
+          .select("id, storage_path")
+          .single();
+        registered = !error && data?.id && data.storage_path === path;
+        metadataError = error;
+      } catch (error) {
+        metadataError = error;
+      }
+      if (!registered) {
+        const result = await reconcileSourceFile(setId, role, path, metadataError);
+        if (result.state === "registered") {
+          registered = true;
+        } else if (result.state === "rolled-back") {
+          notice = "「" + file.name + "」のDB登録に失敗しました。今回アップロードした未登録ファイルだけを取り消しました。未登録のファイルを再選択してください。";
+        } else {
+          notice = "「" + file.name + "」の登録結果または取り消し結果を確認できませんでした。登録済み一覧を確認し、このファイルをすぐに再登録しないでください。";
+        }
+      }
+      if (!registered) break;
+      completed++;
+      order++;
+    }
+  } catch (error) {
+    notice = "通信または登録処理に失敗しました。登録済み一覧を確認し、結果が不明なファイルをすぐに再登録しないでください。";
+  } finally {
+    // 保存済みのファイルを含め、選択全体をそのまま再送しない。
+    input.value = "";
+    const message = label + "：" + completed + " / " + files.length + "件登録しました。" +
+      (notice ? "\n" + notice + "\n登録済みのファイルは再選択不要です。" : "");
+    sourceResult(role).textContent = message;
+    try {
+      await refreshSourceFileLists();
+    } finally {
+      setSourceUploadBusy(false, role);
+    }
+    alert(message);
   }
 }
 
-alert(
-  files.length + "件の問題資料を登録しました。"
-);
+for (const role of sourceRoles) {
+  sourceInput(role).addEventListener("change", () => updateSourceSelection(role));
+  sourceUploadButton(role).addEventListener("click", () => uploadSourceFiles(role));
+}
 
-problemSourceFileInput.value = "";
-problemSourceFileInfo.textContent =
-  "ファイルはまだ選択されていません。";
-
-problemSourceUploadButton.disabled = true;
-problemSourceUploadButton.textContent = "アップロード";
-  }
-);
-
-    /* ===== 問題登録：解答・解説資料アップロード ===== */
-
-solutionSourceUploadButton.addEventListener(
-  "click",
-  async () => {
-
-    if (!currentProblemSetId) {
-      alert(
-        "問題セットがまだ作成されていません。\n" +
-        "①問題セットから「次へ」で進んでください。"
-      );
-      return;
-    }
-
-    const files =
-      Array.from(solutionSourceFileInput.files);
-
-    if (files.length === 0) {
-      alert(
-        "アップロードするファイルを選択してください。"
-      );
-      return;
-    }
-
-    solutionSourceUploadButton.disabled = true;
-    solutionSourceUploadButton.textContent =
-      "アップロード中...";
-
-    /* 現在ログイン中のユーザーを取得 */
-    const {
-      data: { user },
-      error: userError
-    } = await client.auth.getUser();
-
-    if (userError || !user) {
-      console.error(
-        "ユーザー情報取得エラー:",
-        userError
-      );
-
-      alert(
-        "ログインユーザーを確認できませんでした。\n" +
-        "もう一度ログインしてください。"
-      );
-
-      solutionSourceUploadButton.disabled = false;
-      solutionSourceUploadButton.textContent =
-        "アップロード";
-      return;
-    }
-
-    /* 選択された解答・解説資料を順番に登録 */
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-
-      const storagePath =
-        user.id + "/" +
-        currentProblemSetId + "/solution/" +
-        crypto.randomUUID() +
-　　　　(file.name.includes(".")
-  　　　? "." + file.name.split(".").pop().toLowerCase()
-  　　　: "");
-      const { error: uploadError } =
-        await client.storage
-          .from("math-assets")
-          .upload(storagePath, file);
-
-      if (uploadError) {
-        console.error(
-          "解答・解説資料アップロードエラー:",
-          uploadError
-        );
-
-        alert(
-          (i + 1) +
-          "件目のファイルをアップロードできませんでした。\n" +
-          file.name + "\n" +
-          uploadError.message
-        );
-
-        solutionSourceUploadButton.disabled = false;
-        solutionSourceUploadButton.textContent =
-          "アップロード";
-        return;
-      }
-
-      /* Storage上のファイル情報をDBへ登録 */
-      const { error: sourceFileError } =
-        await client
-          .from("math_source_files")
-          .insert({
-            problem_set_id: currentProblemSetId,
-            file_role: "solution",
-            storage_path: storagePath,
-            original_filename: file.name,
-            mime_type: file.type || null,
-            file_size_bytes: file.size,
-            display_order: i
-          });
-
-      if (sourceFileError) {
-        console.error(
-          "解答・解説資料DB登録エラー:",
-          sourceFileError
-        );
-
-        alert(
-          file.name +
-          " はStorageに保存されましたが、\n" +
-          "データベースへの登録に失敗しました。\n" +
-          sourceFileError.message
-        );
-
-        solutionSourceUploadButton.disabled = false;
-        solutionSourceUploadButton.textContent =
-          "アップロード";
-        return;
-      }
-    }
-
-    alert(
-      files.length +
-      "件の解答・解説資料を登録しました。"
-    );
-
-    solutionSourceFileInput.value = "";
-    solutionSourceFileInfo.textContent =
-      "ファイルはまだ選択されていません。";
-
-    solutionSourceUploadButton.disabled = true;
-    solutionSourceUploadButton.textContent =
-      "アップロード";
-  }
-);
     /* ===== 問題登録：問題セット下書き保存 ===== */
 
 const registerNextButton =
