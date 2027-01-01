@@ -246,6 +246,17 @@
       font-size: 14px;
     }
 
+    /* ===== ホームの下書き一覧 ===== */
+    .home-draft-row {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px; padding: 12px 0;
+      border-top: 1px solid #e0e6e8;
+    }
+    .home-draft-row p { margin: 0; overflow-wrap: anywhere; }
+    .home-draft-navigation {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px;
+    }
+
     /* ===== 問題検索 ===== */
     .search-grid {
       display: grid;
@@ -1426,6 +1437,7 @@
         navButton.classList.add("active");
       }
       if (pageName === "search") runProblemSearch();
+      if (pageName === "home") loadHomeData();
     }
 
 
@@ -2379,185 +2391,194 @@ saveDepartmentButton.addEventListener(
   }
 );
     
-    /* ===== DB確認 ===== */
+    /* ===== ホーム：登録途中の問題セット一覧 ===== */
+    const HOME_DRAFT_PAGE_SIZE = 10;
+    let homeDraftRequest = 0;
+    let homeSessionVersion = 0;
+    let homeResumeBusy = false;
+    const draftListColumns = "id, set_code, year, source_type, created_at";
+    const draftResumeColumns = `
+      id, set_code, year, source_type, exam_time_minutes, math_total_score, notes, created_at,
+      university_details:math_university_exam_details (
+        university_id, admission_type, admission_other_name, humanities_science_type, target_scope
+      ),
+      target_details:math_problem_set_targets (faculty_id, department_id)
+    `;
 
-    async function loadHomeData() {
+    async function loadHomeData(page = 0) {
+      const request = ++homeDraftRequest;
+      const area = document.getElementById("resume-draft-area");
+      const problemCount = document.getElementById("problem-count");
+      area.textContent = "登録途中の問題セットを読み込んでいます...";
+      try {
+        const start = page * HOME_DRAFT_PAGE_SIZE;
+        const [problemCountResult, draftResult] = await Promise.all([
+          client.from("math_problems").select("*", {count:"exact", head:true}).is("deleted_at", null),
+          client.from("math_problem_sets").select(draftListColumns, {count:"exact"})
+            .eq("status", "draft").is("deleted_at", null)
+            .order("created_at", {ascending:false}).order("id", {ascending:false})
+            .range(start, start + HOME_DRAFT_PAGE_SIZE - 1)
+        ]);
+        if (request !== homeDraftRequest) return;
+        problemCount.textContent = problemCountResult.error ? "!" : (problemCountResult.count ?? 0);
+        const {data:drafts, error, count} = draftResult;
+        if (error || !Array.isArray(drafts)) {
+          renderHomeDraftError(page);
+          return;
+        }
+        const knownCount = Number.isInteger(count);
+        if (page > 0 && !drafts.length) {
+          return loadHomeData(knownCount ? Math.min(page - 1, Math.max(0, Math.ceil(count / HOME_DRAFT_PAGE_SIZE) - 1)) : page - 1);
+        }
+        area.replaceChildren();
+        if (!drafts.length) {
+          area.textContent = "進行中の登録作業はありません。";
+          return;
+        }
+        const summary = document.createElement("p");
+        summary.textContent = knownCount
+          ? "下書き " + count + "件（" + (start + 1) + "〜" + (start + drafts.length) + "件を表示）"
+          : "下書き " + (start + 1) + "〜" + (start + drafts.length) + "件を表示";
+        area.appendChild(summary);
+        for (const [index, draft] of drafts.entries()) {
+          const row = document.createElement("div");
+          row.className = "home-draft-row";
+          row.dataset.draftId = draft.id;
+          const title = document.createElement("p");
+          const code = document.createElement("strong");
+          code.textContent = draft.set_code == null ? "管理番号未設定" : String(draft.set_code);
+          title.append(code, document.createTextNode(
+            "｜" + (draft.year == null ? "年度未設定" : draft.year + "年度") + "｜" + (draft.source_type ?? "出典未設定")
+          ));
+          const button = document.createElement("button");
+          button.type = "button";
+          button.id = index === 0 ? "resume-draft-button" : "resume-draft-button-" + (index + 1);
+          button.className = "primary-button";
+          button.textContent = "登録を再開";
+          button.addEventListener("click", () => resumeHomeDraft(draft.id, button, page));
+          row.append(title, button);
+          area.appendChild(row);
+        }
+        const hasNext = knownCount ? start + drafts.length < count : drafts.length === HOME_DRAFT_PAGE_SIZE;
+        if (page > 0 || hasNext) {
+          const nav = document.createElement("div");
+          nav.className = "home-draft-navigation";
+          const prev = document.createElement("button");
+          prev.type = "button"; prev.id = "home-draft-prev";
+          prev.className = "secondary-button"; prev.textContent = "前へ"; prev.disabled = page === 0;
+          prev.addEventListener("click", () => { if (!homeResumeBusy) loadHomeData(page - 1); });
+          const label = document.createElement("span");
+          label.textContent = "ページ " + (page + 1) + (knownCount ? " / " + Math.ceil(count / HOME_DRAFT_PAGE_SIZE) : "");
+          const next = document.createElement("button");
+          next.type = "button"; next.id = "home-draft-next";
+          next.className = "secondary-button"; next.textContent = "次へ"; next.disabled = !hasNext;
+          next.addEventListener("click", () => { if (!homeResumeBusy) loadHomeData(page + 1); });
+          nav.append(prev, label, next);
+          area.appendChild(nav);
+        }
+      } catch (error) {
+        if (request === homeDraftRequest) renderHomeDraftError(page);
+      }
+    }
 
-      const { count, error } = await client
-        .from("math_problems")
-        .select("*", {
-          count: "exact",
-          head: true
-        })
-        .is("deleted_at", null);
+    function renderHomeDraftError(page) {
+      const area = document.getElementById("resume-draft-area");
+      area.textContent = "下書きを読み込めませんでした。";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "secondary-button";
+      retry.textContent = "再読み込み";
+      retry.addEventListener("click", () => loadHomeData(page));
+      area.appendChild(retry);
+    }
 
-      if (error) {
-        document.getElementById("problem-count")
-          .textContent = "!";
+    function resetHomeDraftSession() {
+      homeSessionVersion++;
+      homeDraftRequest++;
+      homeResumeBusy = false;
+      document.getElementById("resume-draft-area").textContent = "進行中の登録作業はありません。";
+    }
+
+    async function resumeHomeDraft(draftId, button, page) {
+      if (homeResumeBusy) return;
+      if (sourceUploadInProgress || document.getElementById("register-next-button").disabled ||
+          document.getElementById("register-final-submit-btn").textContent === "登録処理中...") {
+        alert("現在の登録処理が完了するまでお待ちください。");
         return;
       }
+      const version = homeSessionVersion;
+      homeResumeBusy = true;
+      button.disabled = true;
+      try {
+        // 古い一覧のまま別端末で登録済みになったセットを再開しない。
+        const {data:draftData, error} = await client.from("math_problem_sets")
+          .select(draftResumeColumns).eq("id", draftId)
+          .eq("status", "draft").is("deleted_at", null).maybeSingle();
+        if (version !== homeSessionVersion || !document.getElementById("page-home").classList.contains("active")) return;
+        if (error) {
+          alert("下書きを読み込めませんでした。");
+          return;
+        }
+        if (!draftData) {
+          alert("この下書きは登録済みになったか、参照できなくなりました。一覧を再読み込みします。");
+          await loadHomeData(page);
+          return;
+        }
+        // 同じ編集中のセットは画面を戻すだけにして、入力を保持する。
+        if (currentProblemSetId === draftId && currentProblemSetStatus === "draft") {
+          showPage("register");
+          window.scrollTo(0, 0);
+          return;
+        }
+        const hasUnsavedInput = !currentProblemSetId && ["register-source-type", "register-year", "register-notes",
+          "register-time", "register-score"].some(id => document.getElementById(id).value !== "");
+        if ((currentProblemSetId || hasUnsavedInput) && !confirm(
+          "編集中の画面を切り替えます。保存済みデータは残りますが、未保存の入力・選択ファイルはクリアされます。続けますか？"
+        )) return;
+        resetRegistrationState();
+        currentProblemSetId = draftData.id;
+        currentProblemSetCode = draftData.set_code;
+        currentProblemSetStatus = "draft";
+        updateRegistrationIdentity();
 
-      document.getElementById("problem-count")
-        .textContent = count ?? 0;
-      
-      /* 最新の問題登録下書きを取得 */
-const { data: draftData, error: draftError } =
-  await client
-    .from("math_problem_sets")
-    .select(`
- 　　 id,
-  　　set_code,
- 　　 year,
-　　  source_type,
- 　　 exam_time_minutes,
- 　　 math_total_score,
- 　　 notes,
- 　　 created_at,
- 　　 university_details:math_university_exam_details (
-   　　 university_id,
-   　　 admission_type,
-   　　 admission_other_name,
-  　　  humanities_science_type,
-   　　     target_scope
- 　　 ),
- 　　 target_details:math_problem_set_targets (
-   　　 faculty_id,
-  　　  department_id
-　　  )
-　　`)
-    .eq("status", "draft")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+        document.getElementById("register-source-type").value = draftData.source_type || "";
+        document.getElementById("register-year").value = draftData.year ?? "";
+        document.getElementById("register-time").value = draftData.exam_time_minutes ?? "";
+        document.getElementById("register-score").value = draftData.math_total_score ?? "";
+        document.getElementById("register-notes").value = draftData.notes || "";
+        updateRegisterFields();
 
-const resumeDraftArea =
-  document.getElementById("resume-draft-area");
-
-if (draftError) {
-  console.error(
-    "下書き取得エラー:",
-    draftError
-  );
-
-  resumeDraftArea.innerHTML =
-    "<p>下書きを読み込めませんでした。</p>";
-
-} else if (!draftData) {
-  resumeDraftArea.innerHTML =
-    "<p>進行中の登録作業はありません。</p>";
-
-} else {
-  // 管理番号などは文字列として表示する。
-  const draftSummary = document.createElement("p");
-  const draftCode = document.createElement("strong");
-  draftCode.textContent = String(draftData.set_code);
-  draftSummary.append(draftCode, document.createTextNode(
-    "｜" + draftData.year + "年度｜" + draftData.source_type
-  ));
-
-  const resumeDraftButton = document.createElement("button");
-  resumeDraftButton.type = "button";
-  resumeDraftButton.id = "resume-draft-button";
-  resumeDraftButton.className = "primary-button";
-  resumeDraftButton.textContent = "登録を再開";
-  resumeDraftArea.replaceChildren(draftSummary, resumeDraftButton);
-
-resumeDraftButton.addEventListener(
-  "click",
-  async () => {
-    if (sourceUploadInProgress) {
-      alert("資料のアップロードが完了するまでお待ちください。");
-      return;
-    }
-    resetRegistrationState();
-    currentProblemSetId = draftData.id;
-    currentProblemSetCode = draftData.set_code;
-    currentProblemSetStatus = "draft";
-    updateRegistrationIdentity();
-
-　　// 下書きの問題セット基本情報を①の入力欄に復元
-document.getElementById("register-source-type").value =
-  draftData.source_type || "";
-
-document.getElementById("register-year").value =
-  draftData.year ?? "";
-
-document.getElementById("register-time").value =
-  draftData.exam_time_minutes ?? "";
-
-document.getElementById("register-score").value =
-  draftData.math_total_score ?? "";
-
-document.getElementById("register-notes").value =
-  draftData.notes || "";
-
-// 出題種別に応じた表示切り替え処理を実行
-document.getElementById("register-source-type")
-  .dispatchEvent(new Event("change"));
-
-　　// 大学入試の詳細情報を①の入力欄に復元
-const universityDetail = Array.isArray(draftData.university_details)
-  ? draftData.university_details[0]
-  : draftData.university_details;
-
-if (draftData.source_type === "大学入試" && universityDetail) {
-
-  // 大学一覧の読み込み完了後に保存済みの大学を選択
-　await loadUniversities();
-
-　document.getElementById("register-university").value =
- 　 universityDetail.university_id || "";
-
-  document.getElementById("register-admission-type").value =
-    universityDetail.admission_type || "";
-
-  document.getElementById("register-admission-other").value =
-    universityDetail.admission_other_name || "";
-
-  document.getElementById("register-humanities-science").value =
-    universityDetail.humanities_science_type || "";
-
-  document.getElementById("register-target-scope").value =
-    universityDetail.target_scope || "";
-
-　// 保存済みの入試区分・対象範囲に応じて入力欄の表示を更新
-updateAdmissionFields();
-updateTargetFields();
-  
-// 保存済みの対象学部・学科を復元
-const savedTargets = draftData.target_details || [];
-
-// ①の入力欄は単一選択なので、最初の対象を復元
-const savedTarget = savedTargets[0];
-
-if (
-  universityDetail.target_scope === "対象指定" &&
-  savedTarget
-) {
-
-  // 選択済みの大学に対応する学部一覧を読み込む
-  await loadFaculties();
-
-  // 保存済みの学部を選択
-  document.getElementById("register-faculty").value =
-    savedTarget.faculty_id || "";
-
-  // 選択済みの学部に対応する学科一覧を読み込む
-  await loadDepartments();
-
-  // 保存済みの学科を選択
-  document.getElementById("register-department").value =
-    savedTarget.department_id || "";
-}
-  
-}
-    
-    showPage("register");
-    showRegistrationStep(2);
-  }
-);
-}
+        const universityDetail = Array.isArray(draftData.university_details)
+          ? draftData.university_details[0] : draftData.university_details;
+        if (draftData.source_type === "大学入試" && universityDetail) {
+          await loadUniversities();
+          if (version !== homeSessionVersion) return;
+          document.getElementById("register-university").value = universityDetail.university_id || "";
+          document.getElementById("register-admission-type").value = universityDetail.admission_type || "";
+          document.getElementById("register-admission-other").value = universityDetail.admission_other_name || "";
+          document.getElementById("register-humanities-science").value = universityDetail.humanities_science_type || "";
+          document.getElementById("register-target-scope").value = universityDetail.target_scope || "";
+          updateAdmissionFields();
+          updateTargetFields();
+          const savedTarget = (draftData.target_details || [])[0];
+          if (universityDetail.target_scope === "対象指定" && savedTarget) {
+            await loadFaculties();
+            if (version !== homeSessionVersion) return;
+            document.getElementById("register-faculty").value = savedTarget.faculty_id || "";
+            await loadDepartments();
+            if (version !== homeSessionVersion) return;
+            document.getElementById("register-department").value = savedTarget.department_id || "";
+          }
+        }
+        if (version !== homeSessionVersion) return;
+        showPage("register");
+        showRegistrationStep(2);
+      } catch (error) {
+        if (version === homeSessionVersion) alert("下書きの再開に失敗しました。");
+      } finally {
+        if (version === homeSessionVersion) homeResumeBusy = false;
+        button.disabled = false;
+      }
     }
 
     let currentProblemSetId = null;
@@ -6362,6 +6383,7 @@ showRegistrationStep(2);
         loginScreen.style.display = "flex";
         app.style.display = "none";
         resetSearchSession();
+        resetHomeDraftSession();
       }
     }
 
