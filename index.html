@@ -484,6 +484,27 @@
       body.math-print-active .math-print-paper:last-child { break-after:auto; page-break-after:auto; }
       body.math-print-active:not(.math-print-ready) .math-print-paper { display:none!important; }
     }
+    /* ===== 教材研究用PDF：演習プリントと独立した分析資料 ===== */
+    #math-teaching-root[hidden] {display:none!important;}
+    body.math-teaching-active #app, body.math-teaching-active #login-screen {display:none!important;}
+    #math-teaching-root {max-width:1480px;margin:auto;padding:20px;}
+    #math-teaching-prompt {width:100%;min-height:180px;resize:vertical;font-family:inherit;font-size:14px;line-height:1.6;white-space:pre-wrap;}
+    #math-teaching-root button:disabled {opacity:.45;cursor:not-allowed;}
+    .teaching-cover-lines {font-size:11pt;line-height:5.6mm;white-space:pre-wrap;overflow-wrap:anywhere;}
+    @media(max-width:1070px) {#math-teaching-root {padding:12px;}}
+    @media print {
+      body.math-teaching-active {margin:0!important;padding:0!important;background:white!important;width:210mm;}
+      body.math-teaching-active > :not(#math-teaching-root) {display:none!important;}
+      body.math-teaching-active #math-teaching-root, body.math-teaching-active .math-print-shell,
+      body.math-teaching-active .math-print-preview, body.math-teaching-active .math-print-scroll {
+        display:block!important;margin:0!important;padding:0!important;max-width:none!important;overflow:visible!important;background:white!important;
+      }
+      body.math-teaching-active .math-print-header, body.math-teaching-active .math-print-controls,
+      body.math-teaching-active .math-print-tools, body.math-teaching-active .math-print-warnings {display:none!important;}
+      body.math-teaching-active .math-print-paper {box-shadow:none!important;margin:0!important;width:210mm;height:296.5mm;break-after:page;page-break-after:always;}
+      body.math-teaching-active .math-print-paper:last-child {break-after:auto;page-break-after:auto;}
+      body.math-teaching-active:not(.math-teaching-ready) .math-print-paper {display:none!important;}
+    }
     /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
     #search-edit-panel[hidden] { display:none!important; }
     #search-viewer-layout.editing {
@@ -759,6 +780,7 @@
               <button type="button" id="search-viewer-print" class="primary-button">この1題を印刷</button>
               <button type="button" id="search-viewer-edit" class="secondary-button">大問情報を編集</button>
               <button type="button" id="search-viewer-similar" class="secondary-button" disabled>類題検索</button>
+              <button type="button" id="search-viewer-teaching" class="secondary-button" disabled>解答例から教材研究</button>
               <button type="button" id="search-viewer-similar-return" class="secondary-button" hidden>類題候補へ戻る</button>
             </div>
             <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
@@ -852,10 +874,9 @@
 
           <div class="card">
             <h2>教材研究・答案分析</h2>
-            <p>
-              意味段落、躓き、答案分析、指導メモを
-              ここに実装していきます。
-            </p>
+            <p>登録済みの問題と解答例から、ChatGPTに手動で渡す教材研究用の分析資料を作成できます。</p>
+            <button type="button" class="primary-button" data-open-page="search">解答例から教材研究：問題を選ぶ</button>
+            <p><small>問題検索結果または大問詳細の「解答例から教材研究」を押してください。答案の取り込み・分析結果の保存は今後の機能です。</small></p>
           </div>
         </section>
 
@@ -1747,6 +1768,35 @@
     </div>
   </div>
 
+  <div id="math-teaching-root" hidden>
+    <header class="math-print-header">
+      <h1>数学問題DB　解答例から教材研究</h1>
+      <button type="button" id="math-teaching-back" class="secondary-button">← 元の画面へ戻る</button>
+    </header>
+    <div class="math-print-shell">
+      <aside class="math-print-controls">
+        <div class="card">
+          <h2>ChatGPTへの依頼文</h2>
+          <p>答案なしの教材研究です。分析情報、問題、解答・解説の順に資料をまとめます。</p>
+          <label for="math-teaching-prompt">生成済みプロンプト</label>
+          <textarea id="math-teaching-prompt" readonly></textarea>
+          <button type="button" id="math-teaching-copy" class="secondary-button" disabled>依頼文をコピー</button>
+          <p id="math-teaching-copy-status" role="status" aria-live="polite"></p>
+          <p><small>PDF保存後に、ご自身で必要な資料をChatGPTへ添付し、依頼文を貼り付けてください。自動送信はしません。資料の利用条件を確認し、個人情報を含む資料は共有しないでください。</small></p>
+          <p><small>この段階では既存指導メモ・意味段落・答案・分析履歴を含めず、結果のDB取込も行いません。</small></p>
+        </div>
+      </aside>
+      <section class="math-print-preview">
+        <div class="math-print-tools">
+          <div><h2>分析用資料プレビュー（A4）</h2><p id="math-teaching-summary" role="status" aria-live="polite"></p></div>
+          <button type="button" id="math-teaching-submit" class="primary-button" disabled>印刷 / PDF保存</button>
+        </div>
+        <div id="math-teaching-warnings" class="math-print-warnings" role="status" hidden></div>
+        <div id="math-teaching-paper" class="math-print-scroll"></div>
+      </section>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script>
@@ -1793,6 +1843,7 @@
         navButton.classList.add("active");
       }
       if (printOpen) closePrint(false);
+      if (teachingOpen) closeTeachingPacket(false);
       if (pageName !== "search" && searchViewerOpen) clearSearchViewer();
       if (pageName === "search") runProblemSearch();
       if (pageName === "home") loadHomeData();
@@ -1947,6 +1998,7 @@
       searchEditChanged = false;
       resetTodaySession();
       resetPrintSession();
+      closeTeachingPacket(false);
       clearSearchViewer();
       searchViewerReturnButton = null;
       clearSearchResults();
@@ -2161,6 +2213,10 @@
           if(request===searchViewerRequest&&searchViewerCurrent?.id===result.id)startSimilarSearch();
         });
         card.appendChild(similarButton);
+        const teachingButton=document.createElement("button");
+        teachingButton.type="button";teachingButton.className="secondary-button";teachingButton.style.marginLeft="8px";teachingButton.textContent="解答例から教材研究";
+        teachingButton.addEventListener("click",()=>openTeachingPacket(result,teachingButton));
+        card.appendChild(teachingButton);
         const printLabel = printElement("label","search-print-select");
         const printCheck = document.createElement("input");
         printCheck.type = "checkbox";
@@ -2248,6 +2304,7 @@
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
       searchUI("viewer-similar").disabled = true;
+      searchUI("viewer-teaching").disabled = true;
       searchUI("detail-view").hidden = true;
       searchUI("list-view").hidden = false;
       searchUI("viewer-title").textContent = "";
@@ -2368,6 +2425,7 @@
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
       searchUI("viewer-similar").disabled = true;
+      searchUI("viewer-teaching").disabled = true;
       searchUI("viewer-title").textContent = searchDataText(base.set.set_code);
       searchUI("viewer-meta").textContent = "";
       searchUI("viewer-status").textContent = "画像を読み込んでいます...";
@@ -2422,6 +2480,7 @@
         searchUI("viewer-print").disabled = false;
         searchUI("viewer-edit").disabled = false;
         searchUI("viewer-similar").disabled = false;
+        searchUI("viewer-teaching").disabled = false;
 
         const regions = await searchReadRows("math_problem_regions",
           "id, source_file_id, page_number, crop_x, crop_y, crop_width, crop_height, display_order",
@@ -2494,7 +2553,7 @@
     function setSimilarShowing(show) {
       similarShowing=show;
       similarUI("panel").hidden=!show;
-      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-similar"])
+      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-similar","viewer-teaching"])
         searchUI(id).hidden=show;
       searchUI("viewer-similar-return").hidden=show||!similarSession;
     }
@@ -3036,6 +3095,194 @@
         }
       }
     });
+
+    /* ===== 教材研究：読み取り専用の分析用PDF・依頼文 ===== */
+    const teachingUI = id=>document.getElementById("math-teaching-"+id);
+    let teachingRequest=0,teachingOpen=false,teachingReady=false,teachingSubmitting=false;
+    let teachingReturn=null,teachingScroll=0;
+    const teachingPromptText=[
+      "添付した数学問題DBの分析資料を使って、解答例から教材研究を行ってください。",
+      "分析情報ページの出典・分類・タグは参考情報であり、問題・解答の画像を正本として扱ってください。読み取れない箇所は明示し、推測で補わないでください。",
+      "1. 解答例を数学的な役割ごとの意味段落に分け、各段落の役割と前後のつながりを説明してください。",
+      "2. 本質的な着眼点と、解法が成り立つ根拠を整理してください。",
+      "3. 予想される躓きと原因を、意味段落や移行に対応させて仮説として示してください。実際の生徒答案はありません。",
+      "4. 生徒に考えさせる発問案、指導上の留意点、授業で扱う際の重点を提案してください。",
+      "5. 別解・別アプローチがあれば、利点と注意点を比較してください。",
+      "最後に、採用を検討する指導メモ候補を整理してください。未確認の事実と提案・仮説は区別してください。"
+    ].join("\n");
+    function teachingActive(request) {return teachingOpen&&teachingRequest===request;}
+    function teachingWarning(message) {
+      teachingUI("warnings").textContent=message||"";
+      teachingUI("warnings").hidden=!message;
+    }
+    function resetTeachingContent() {
+      teachingReady=false;teachingSubmitting=false;
+      document.body.classList.remove("math-teaching-ready");
+      teachingUI("paper").replaceChildren();
+      teachingUI("prompt").value="";
+      teachingUI("copy").disabled=true;
+      teachingUI("submit").disabled=true;
+      teachingUI("summary").textContent="";
+      teachingUI("copy-status").textContent="";
+      teachingWarning("");
+    }
+    function closeTeachingPacket(restore=true) {
+      const wasOpen=teachingOpen,button=teachingReturn;
+      teachingRequest++;teachingOpen=false;teachingReturn=null;
+      resetTeachingContent();
+      teachingUI("root").hidden=true;
+      document.body.classList.remove("math-teaching-active");
+      if(wasOpen&&restore){
+        if(button?.isConnected)button.focus({preventScroll:true});
+        window.scrollTo(0,teachingScroll);
+      }
+    }
+    async function readTeachingMetadata(result,active) {
+      const {data:problem,error:problemError}=await client.from("math_problems")
+        .select("id,problem_set_id,problem_code,order_no,original_label,primary_field_id,middle_category_id,difficulty_level,baseline_minutes")
+        .eq("id",result.id).eq("problem_set_id",result.set.id).is("deleted_at",null).maybeSingle();
+      if(!active())return null;
+      if(problemError||!problem||problem.problem_set_id!==result.set.id)throw new Error("対象の大問を確認できません。");
+      const {data:set,error:setError}=await client.from("math_problem_sets")
+        .select("id,set_code,year,source_type").eq("id",problem.problem_set_id).eq("status","registered").is("deleted_at",null).maybeSingle();
+      if(!active())return null;
+      if(setError||!set)throw new Error("登録済みの問題セットを確認できません。");
+      const [related,content,method,exam]=await Promise.all([
+        searchReadRows("math_problem_related_fields","field_id",["field_id"],q=>q.eq("problem_id",problem.id)),
+        searchReadRows("math_problem_content_tags","content_tag_id",["content_tag_id"],q=>q.eq("problem_id",problem.id)),
+        searchReadRows("math_problem_method_tags","method_tag_id",["method_tag_id"],q=>q.eq("problem_id",problem.id)),
+        set.source_type==="大学入試"?searchReadRows("math_university_exam_details","problem_set_id,university_id,admission_type",["problem_set_id"],q=>q.eq("problem_set_id",set.id)):Promise.resolve([])
+      ]);
+      if(!active())return null;
+      const [fields,middle,contentNames,methodNames,universities]=await Promise.all([
+        searchReadByIds("math_fields","id,name",["id"],"id",[problem.primary_field_id,...related.map(r=>r.field_id)].filter(Boolean)),
+        searchReadByIds("math_middle_categories","id,name",["id"],"id",[problem.middle_category_id].filter(Boolean)),
+        searchReadByIds("math_content_tags","id,name",["id"],"id",content.map(r=>r.content_tag_id).filter(Boolean)),
+        searchReadByIds("math_method_tags","id,name",["id"],"id",method.map(r=>r.method_tag_id).filter(Boolean)),
+        searchReadByIds("math_universities","id,name",["id"],"id",exam.map(r=>r.university_id).filter(Boolean))
+      ]);
+      if(!active())return null;
+      const fieldMap=searchNameMap(fields),examRow=exam[0];
+      const labels=(rows,key,names)=>[...new Set(rows.map(row=>row[key]))].map(id=>searchLabel(names,id)).join("、")||"未設定";
+      const university=set.source_type==="大学入試"?searchLabel(searchNameMap(universities),examRow?.university_id):"";
+      const source=[searchDataText(set.year,"年度"),searchDataText(set.source_type),university,examRow?.admission_type].filter(Boolean).join(" ｜ ");
+      return {id:problem.id,problem,set,university,source,
+        primary:searchLabel(fieldMap,problem.primary_field_id),
+        middle:searchLabel(searchNameMap(middle),problem.middle_category_id),
+        related:labels(related,"field_id",fieldMap),content:labels(content,"content_tag_id",searchNameMap(contentNames)),method:labels(method,"method_tag_id",searchNameMap(methodNames))};
+    }
+    // 固定文字数の行・ページに分割し、タグが多いときも分析情報を切り捨てない。
+    function teachingLines(text) {
+      const lines=[];
+      for(const raw of String(text).split(/\r?\n/)){
+        const chars=Array.from(raw);if(!chars.length)lines.push("");
+        for(let i=0;i<chars.length;i+=42)lines.push(chars.slice(i,i+42).join(""));
+      }
+      return lines;
+    }
+    function renderTeachingPacket(info,groups) {
+      const metadata=[
+        "分析種別：解答例から教材研究（答案なし）",
+        "問題ID："+info.id,
+        "管理番号："+searchDataText(info.problem.problem_code),
+        "問題セット："+searchDataText(info.set.set_code),
+        "出典："+info.source+" ｜ "+viewerProblemLabel(info.problem),
+        "分類："+info.primary+" ＞ "+info.middle,
+        "難易度："+searchDataText(info.problem.difficulty_level),
+        "基準目安時間："+searchDataText(info.problem.baseline_minutes,"分"),
+        "関連分野："+info.related,
+        "内容タグ："+info.content,
+        "解法・着眼点タグ："+info.method,
+        "今回の資料：問題 "+groups.problem.length+"範囲、解答・解説 "+groups.solution.length+"範囲",
+        "既存の指導メモ・意味段落・答案は含めていません。",
+        "",
+        "【ChatGPTへの依頼】",
+        teachingPromptText
+      ].join("\n");
+      const lines=teachingLines(metadata),pages=[];
+      for(let i=0;i<lines.length;i+=37)pages.push({role:"info",lines:lines.slice(i,i+37)});
+      for(const role of ["problem","solution"])groups[role].forEach((crop,index)=>pages.push({role,crop,index,total:groups[role].length}));
+      const area=teachingUI("paper");area.replaceChildren();
+      pages.forEach((page,index)=>{
+        const sheet=printElement("article","math-print-paper");sheet.dataset.role=page.role;
+        const top=printElement("div","math-print-paper-top");
+        const label=page.role==="info"?"数学DB｜分析情報"+(index?"（続き）":""):
+          (page.role==="problem"?"問題原本":"解答・解説原本")+" "+(page.index+1)+" / "+page.total;
+        top.appendChild(printElement("strong","",label));
+        const body=printElement("div","math-print-paper-body");
+        if(page.role==="info")body.appendChild(printElement("div","teaching-cover-lines",page.lines.join("\n")));
+        else {
+          const block=printElement("section","math-print-block");block.dataset.problemId=info.id;
+          block.appendChild(printElement("div","math-print-block-title",printResultTitle(info)));
+          const size=printCropSize(page.crop),img=printElement("img","math-print-crop");
+          img.src=page.crop.src;img.alt=label;img.dataset.regionId=page.crop.id;
+          img.style.width=size.w+"mm";img.style.height=size.h+"mm";
+          block.appendChild(img);body.appendChild(block);
+        }
+        sheet.append(top,body,printElement("div","math-print-footer",(index+1)+" / "+pages.length));
+        area.appendChild(sheet);
+      });
+      teachingUI("prompt").value=teachingPromptText;
+      teachingUI("summary").textContent="A4 "+pages.length+"ページ ｜ 分析情報 → 問題 → 解答・解説";
+      teachingReady=true;
+      document.body.classList.add("math-teaching-ready");
+      teachingUI("copy").disabled=false;teachingUI("submit").disabled=false;
+    }
+    async function openTeachingPacket(result,button) {
+      if(!result||teachingOpen||printOpen||!canLeaveRegisteredEditor())return;
+      closeRegisteredEditor();
+      const request=++teachingRequest;
+      teachingOpen=true;teachingReturn=button;teachingScroll=window.scrollY||0;
+      resetTeachingContent();teachingUI("root").hidden=false;
+      document.body.classList.add("math-teaching-active");
+      teachingUI("summary").textContent="分析資料を準備しています...";
+      window.scrollTo(0,0);teachingUI("back").focus();
+      const active=()=>teachingActive(request);
+      try {
+        const info=await readTeachingMetadata(result,active);if(!active()||!info)return;
+        const groups=await loadPrintQuestion(info,["problem","solution"],active);if(!active()||!groups)return;
+        // 教材研究では問題・解答例の両方を要求し、不完全な資料を保存しない。
+        if(!groups.problem.length||!groups.solution.length){
+          teachingUI("summary").textContent="分析資料が未完成です。";
+          teachingWarning(!groups.problem.length?"問題画像の切り抜きが未登録です。":"解答・解説画像の切り抜きが未登録です。解答例を登録してから教材研究を行ってください。");
+          return;
+        }
+        renderTeachingPacket(info,groups);
+      }catch(_){
+        if(!active())return;
+        resetTeachingContent();
+        teachingUI("summary").textContent="分析資料を作成できませんでした。";
+        teachingWarning("大問・分類・画像を確認できませんでした。登録済み状態・資料・通信を確認し、再度開いてください。");
+      }
+    }
+    teachingUI("back").addEventListener("click",()=>closeTeachingPacket());
+    teachingUI("copy").addEventListener("click",async()=>{
+      if(!teachingReady||!teachingOpen)return;
+      const request=teachingRequest;
+      teachingUI("prompt").focus();teachingUI("prompt").select();
+      try {
+        if(!navigator.clipboard?.writeText)throw new Error("clipboard");
+        await navigator.clipboard.writeText(teachingUI("prompt").value);
+        if(teachingActive(request))teachingUI("copy-status").textContent="依頼文をコピーしました。";
+      }catch(_){
+        if(teachingActive(request))teachingUI("copy-status").textContent="依頼文を選択しました。Ctrl+C（Macは⌘+C）でコピーしてください。";
+      }
+    });
+    teachingUI("submit").addEventListener("click",async()=>{
+      if(!teachingOpen||!teachingReady||teachingSubmitting)return;
+      const request=teachingRequest,imgs=[...teachingUI("paper").querySelectorAll(".math-print-crop")];
+      if(!imgs.length)return;
+      teachingSubmitting=true;teachingUI("submit").disabled=true;
+      try{
+        await Promise.all(imgs.map(img=>img.decode()));
+        if(teachingActive(request)&&teachingReady&&imgs.every(img=>img.isConnected))window.print();
+      }catch(_){
+        if(teachingActive(request))teachingWarning("画像読込に失敗したためPDF保存を中止しました。");
+      }finally{
+        if(teachingActive(request)){teachingSubmitting=false;teachingUI("submit").disabled=!teachingReady;}
+      }
+    });
+    searchUI("viewer-teaching").addEventListener("click",()=>openTeachingPacket(searchViewerCurrent,searchUI("viewer-teaching")));
 
     /* ===== 登録済み大問：検索から独立した編集（登録ウィザードは変更しない） ===== */
     const editUI = id => searchUI("edit-"+id);
