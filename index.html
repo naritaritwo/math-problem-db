@@ -505,6 +505,19 @@
       body.math-teaching-active .math-print-paper:last-child {break-after:auto;page-break-after:auto;}
       body.math-teaching-active:not(.math-teaching-ready) .math-print-paper {display:none!important;}
     }
+    /* ===== 教材研究JSONの確認：この段階ではDB保存しない ===== */
+    #math-import-root[hidden], #math-import-root [hidden] {display:none!important;}
+    body.math-import-active #app,body.math-import-active #login-screen,body.math-import-active #math-teaching-root {display:none!important;}
+    #math-import-root {max-width:1000px;margin:auto;padding:20px;}
+    #math-import-root .card {margin-top:16px;}
+    #math-import-root textarea,#math-import-root input[type=text],#math-import-root input[type=number],#math-import-root select {width:100%;max-width:100%;margin:5px 0 10px;box-sizing:border-box;}
+    #math-import-root textarea {resize:vertical;font:inherit;line-height:1.5;}
+    #math-import-root button:disabled {opacity:.45;cursor:not-allowed;}
+    .teaching-import-row {border:1px solid #dce4e6;border-radius:8px;padding:12px;margin:8px 0;background:#f7fafb;}
+    .teaching-import-section {margin:16px 0;}
+    .teaching-import-section h3 {font-size:17px;margin-bottom:5px;}
+    .teaching-import-row label {display:block;}
+    @media print {body.math-import-active > * {display:none!important;}}
     /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
     #search-edit-panel[hidden] { display:none!important; }
     #search-viewer-layout.editing {
@@ -781,6 +794,7 @@
               <button type="button" id="search-viewer-edit" class="secondary-button">大問情報を編集</button>
               <button type="button" id="search-viewer-similar" class="secondary-button" disabled>類題検索</button>
               <button type="button" id="search-viewer-teaching" class="secondary-button" disabled>解答例から教材研究</button>
+              <button type="button" id="search-viewer-import" class="secondary-button" disabled>分析結果を確認</button>
               <button type="button" id="search-viewer-similar-return" class="secondary-button" hidden>類題候補へ戻る</button>
             </div>
             <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
@@ -876,7 +890,7 @@
             <h2>教材研究・答案分析</h2>
             <p>登録済みの問題と解答例から、ChatGPTに手動で渡す教材研究用の分析資料を作成できます。</p>
             <button type="button" class="primary-button" data-open-page="search">解答例から教材研究：問題を選ぶ</button>
-            <p><small>問題検索結果または大問詳細の「解答例から教材研究」を押してください。答案の取り込み・分析結果の保存は今後の機能です。</small></p>
+            <p><small>問題検索結果または大問詳細の「解答例から教材研究」を押してください。「分析結果を確認」では教材研究JSONの確認・編集ができます。答案の取り込み・DB保存は今後の機能です。</small></p>
           </div>
         </section>
 
@@ -1781,9 +1795,10 @@
           <label for="math-teaching-prompt">生成済みプロンプト</label>
           <textarea id="math-teaching-prompt" readonly></textarea>
           <button type="button" id="math-teaching-copy" class="secondary-button" disabled>依頼文をコピー</button>
+          <button type="button" id="math-teaching-import" class="secondary-button" disabled>分析結果を確認</button>
           <p id="math-teaching-copy-status" role="status" aria-live="polite"></p>
           <p><small>PDF保存後に、ご自身で必要な資料をChatGPTへ添付し、依頼文を貼り付けてください。自動送信はしません。資料の利用条件を確認し、個人情報を含む資料は共有しないでください。</small></p>
-          <p><small>この段階では既存指導メモ・意味段落・答案・分析履歴を含めず、結果のDB取込も行いません。</small></p>
+          <p><small>この段階では既存指導メモ・意味段落・答案・分析履歴を含めません。結果のJSONは別画面で確認できますがDBには保存しません。</small></p>
         </div>
       </aside>
       <section class="math-print-preview">
@@ -1794,6 +1809,47 @@
         <div id="math-teaching-warnings" class="math-print-warnings" role="status" hidden></div>
         <div id="math-teaching-paper" class="math-print-scroll"></div>
       </section>
+    </div>
+  </div>
+
+  <div id="math-import-root" hidden>
+    <header class="math-print-header">
+      <h1>教材研究｜AI分析結果の確認</h1>
+      <button type="button" id="math-import-back" class="secondary-button">← 元の画面へ戻る</button>
+    </header>
+    <div class="card">
+      <h2>対象の大問</h2>
+      <p id="math-import-target"></p>
+      <p><small>教材研究のJSON（Ver.1.0）を貼り付けてください。別の問題ID・分析種別・バージョンは取り込めません。この画面は確認用で、DBには一切保存しません。</small></p>
+      <label for="math-import-raw">ChatGPTからのJSON</label>
+      <textarea id="math-import-raw" rows="9" placeholder="JSONコードブロックをそのまま貼り付けできます" disabled></textarea>
+      <div class="search-actions">
+        <button type="button" id="math-import-parse" class="primary-button" disabled>解析する</button>
+        <button type="button" id="math-import-template" class="secondary-button" disabled>形式例をコピー</button>
+      </div>
+      <p id="math-import-status" role="status" aria-live="polite"></p>
+    </div>
+    <div id="math-import-review" class="card" hidden>
+      <h2>内容の確認・修正</h2>
+      <p id="math-import-counts"></p>
+      <p><small>採用する項目にチェックを付け、必要に応じて修正してください。躓き予想は仮説です。指導メモ候補は初期状態で未採用です。</small></p>
+      <label>セッション名<input id="math-import-session" type="text" maxlength="200"></label>
+      <label>概要<textarea id="math-import-summary" rows="3" maxlength="6000"></textarea></label>
+      <div id="math-import-sections"></div>
+      <div class="search-actions">
+        <button type="button" id="math-import-confirm" class="primary-button">確認済みJSONを作成</button>
+      </div>
+      <p id="math-import-review-status" role="status" aria-live="polite"></p>
+    </div>
+    <div id="math-import-output-panel" class="card" hidden>
+      <h2>確認済みJSON（端末保存用）</h2>
+      <p>まだDBには保存していません。次の段階やご自身の控えに使う場合、コピーまたはダウンロードしてください。</p>
+      <textarea id="math-import-output" rows="12" readonly aria-label="確認済みJSON"></textarea>
+      <div class="search-actions">
+        <button type="button" id="math-import-copy" class="secondary-button">コピー</button>
+        <button type="button" id="math-import-download" class="secondary-button">JSONをダウンロード</button>
+      </div>
+      <p id="math-import-output-status" role="status" aria-live="polite"></p>
     </div>
   </div>
 
@@ -1843,6 +1899,7 @@
         navButton.classList.add("active");
       }
       if (printOpen) closePrint(false);
+      if (importOpen) closeTeachingImport(false);
       if (teachingOpen) closeTeachingPacket(false);
       if (pageName !== "search" && searchViewerOpen) clearSearchViewer();
       if (pageName === "search") runProblemSearch();
@@ -1998,6 +2055,7 @@
       searchEditChanged = false;
       resetTodaySession();
       resetPrintSession();
+      closeTeachingImport(false);
       closeTeachingPacket(false);
       clearSearchViewer();
       searchViewerReturnButton = null;
@@ -2217,6 +2275,10 @@
         teachingButton.type="button";teachingButton.className="secondary-button";teachingButton.style.marginLeft="8px";teachingButton.textContent="解答例から教材研究";
         teachingButton.addEventListener("click",()=>openTeachingPacket(result,teachingButton));
         card.appendChild(teachingButton);
+        const importButton=document.createElement("button");
+        importButton.type="button";importButton.className="secondary-button";importButton.style.marginLeft="8px";importButton.textContent="分析結果を確認";
+        importButton.addEventListener("click",()=>openTeachingImport(result,importButton));
+        card.appendChild(importButton);
         const printLabel = printElement("label","search-print-select");
         const printCheck = document.createElement("input");
         printCheck.type = "checkbox";
@@ -2305,6 +2367,7 @@
       searchUI("viewer-edit").disabled = true;
       searchUI("viewer-similar").disabled = true;
       searchUI("viewer-teaching").disabled = true;
+      searchUI("viewer-import").disabled = true;
       searchUI("detail-view").hidden = true;
       searchUI("list-view").hidden = false;
       searchUI("viewer-title").textContent = "";
@@ -2426,6 +2489,7 @@
       searchUI("viewer-edit").disabled = true;
       searchUI("viewer-similar").disabled = true;
       searchUI("viewer-teaching").disabled = true;
+      searchUI("viewer-import").disabled = true;
       searchUI("viewer-title").textContent = searchDataText(base.set.set_code);
       searchUI("viewer-meta").textContent = "";
       searchUI("viewer-status").textContent = "画像を読み込んでいます...";
@@ -2481,6 +2545,7 @@
         searchUI("viewer-edit").disabled = false;
         searchUI("viewer-similar").disabled = false;
         searchUI("viewer-teaching").disabled = false;
+        searchUI("viewer-import").disabled = false;
 
         const regions = await searchReadRows("math_problem_regions",
           "id, source_file_id, page_number, crop_x, crop_y, crop_width, crop_height, display_order",
@@ -2553,7 +2618,7 @@
     function setSimilarShowing(show) {
       similarShowing=show;
       similarUI("panel").hidden=!show;
-      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-similar","viewer-teaching"])
+      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-similar","viewer-teaching","viewer-import"])
         searchUI(id).hidden=show;
       searchUI("viewer-similar-return").hidden=show||!similarSession;
     }
@@ -3099,7 +3164,7 @@
     /* ===== 教材研究：読み取り専用の分析用PDF・依頼文 ===== */
     const teachingUI = id=>document.getElementById("math-teaching-"+id);
     let teachingRequest=0,teachingOpen=false,teachingReady=false,teachingSubmitting=false;
-    let teachingReturn=null,teachingScroll=0;
+    let teachingReturn=null,teachingScroll=0,teachingTarget=null;
     const teachingPromptText=[
       "添付した数学問題DBの分析資料を使って、解答例から教材研究を行ってください。",
       "分析情報ページの出典・分類・タグは参考情報であり、問題・解答の画像を正本として扱ってください。読み取れない箇所は明示し、推測で補わないでください。",
@@ -3116,7 +3181,8 @@
       teachingUI("warnings").hidden=!message;
     }
     function resetTeachingContent() {
-      teachingReady=false;teachingSubmitting=false;
+      teachingReady=false;teachingSubmitting=false;teachingTarget=null;
+      teachingUI("import").disabled=true;
       document.body.classList.remove("math-teaching-ready");
       teachingUI("paper").replaceChildren();
       teachingUI("prompt").value="";
@@ -3222,11 +3288,12 @@
         sheet.append(top,body,printElement("div","math-print-footer",(index+1)+" / "+pages.length));
         area.appendChild(sheet);
       });
-      teachingUI("prompt").value=teachingPromptText;
+      teachingTarget=info;
+      teachingUI("prompt").value=teachingPromptText+teachingJsonInstructions(info.id);
       teachingUI("summary").textContent="A4 "+pages.length+"ページ ｜ 分析情報 → 問題 → 解答・解説";
       teachingReady=true;
       document.body.classList.add("math-teaching-ready");
-      teachingUI("copy").disabled=false;teachingUI("submit").disabled=false;
+      teachingUI("copy").disabled=false;teachingUI("submit").disabled=false;teachingUI("import").disabled=false;
     }
     async function openTeachingPacket(result,button) {
       if(!result||teachingOpen||printOpen||!canLeaveRegisteredEditor())return;
@@ -3283,6 +3350,298 @@
       }
     });
     searchUI("viewer-teaching").addEventListener("click",()=>openTeachingPacket(searchViewerCurrent,searchUI("viewer-teaching")));
+
+    /* ===== 教材研究：共通JSON Ver.1.0の受取・確認（DB書込なし） ===== */
+    const importUI=id=>document.getElementById("math-import-"+id);
+    const IMPORT_LIMIT=200000;
+    const IMPORT_MEMO_TYPES=["躓き","発問","説明","別解","授業展開","注意点","その他"];
+    const IMPORT_SECTIONS=[
+      {key:"semantic_segments",label:"意味段落",fields:[["order","段落番号","order"],["title","名称","text"],["description","数学的役割・内容","long"],["importance","重要度",["key","normal"]]]},
+      {key:"key_insights",label:"着眼点",fields:null},
+      {key:"predicted_difficulties",label:"予想される躓き（仮説）",fields:[["segment_order","関連段落番号（空欄可）","ref"],["error_tag","ミスタグ候補","text"],["description","躓きの内容","long"],["reason","原因の仮説","long"]]},
+      {key:"question_prompts",label:"発問候補",fields:[["segment_order","関連段落番号（空欄可）","ref"],["prompt","発問","long"]]},
+      {key:"teaching_points",label:"指導上の留意点",fields:null},
+      {key:"alternative_methods",label:"別解・別アプローチ",fields:null},
+      {key:"memo_candidates",label:"指導メモ候補",fields:[["note_type","種類",IMPORT_MEMO_TYPES],["segment_order","関連段落番号（空欄可）","ref"],["content","メモ","long"]]}
+    ];
+    let importOpen=false,importRequest=0,importTarget=null,importReturn=null,importScroll=0,importParsed=false;
+
+    function teachingImportTemplate(problemId) {
+      return {schema_version:"1.0",analysis_type:"teaching_research",problem_id:problemId,
+        session_name:"教材研究",summary:"分析の概要",data:{
+          semantic_segments:[{order:1,title:"段落名",description:"数学的役割・前後のつながり",importance:"key"}],
+          key_insights:["着眼点"],
+          predicted_difficulties:[{segment_order:1,error_tag:"ミスタグ候補",description:"躓きの仮説",reason:"原因の仮説"}],
+          question_prompts:[{segment_order:1,prompt:"発問案"}],
+          teaching_points:["指導上の留意点"],alternative_methods:["別解と利点・注意点"],
+          memo_candidates:[{note_type:"発問",segment_order:1,content:"指導メモ候補"}]
+        }};
+    }
+    function teachingJsonInstructions(problemId) {
+      return "\n\n教材研究の協議を終えたら、次の形式のJSONを1個だけコードブロックで出力してください。"+
+        "以下は形式例であり、例示の文章は実際の分析に置き換えてください。問題IDとschema_version・analysis_typeは変更しないでください。dataの7項目は必ず配列とし、該当なしは[]にしてください。"+
+        "段落番号は正の整数で重複させず、segment_orderは存在する段落番号か全体の場合null、importanceはkeyまたはnormal。"+
+        "指導メモのnote_typeは"+IMPORT_MEMO_TYPES.join("／")+"のいずれか。個人情報・画像データは含めないでください。メモの保存先は利用者が後で選びます。\n"+
+        JSON.stringify(teachingImportTemplate(problemId),null,2);
+    }
+
+    // 正常なJSONまたは前後に説明/コードフェンスがある単一のJSONオブジェクトだけを受理する。
+    // 複数候補を勝手に選ばず、壊れたJSONを自動修復しない。
+    function parseTeachingJson(raw) {
+      const text=String(raw).trim();
+      if(!text)throw new Error("JSONを貼り付けてください。");
+      if(text.length>IMPORT_LIMIT)throw new Error("JSONが長すぎます。20万文字以内にしてください。");
+      let source=text,parsed;
+      try{parsed=JSON.parse(source);}catch(_){
+        const chunks=[];let start=-1,depth=0,quoted=false,escape=false;
+        for(let i=0;i<text.length;i++){
+          const c=text[i];
+          if(start<0){if(c==="{"){start=i;depth=1;quoted=false;escape=false;}continue;}
+          if(quoted){if(escape)escape=false;else if(c==="\\")escape=true;else if(c==='"')quoted=false;continue;}
+          if(c==='"'){quoted=true;continue;}
+          if(c==="{")depth++;else if(c==="}"&&--depth===0){chunks.push(text.slice(start,i+1));start=-1;}
+        }
+        if(start>=0||chunks.length!==1)throw new Error(chunks.length>1?"JSONが複数あります。1個だけ貼り付けてください。":"完全なJSONオブジェクトを1個貼り付けてください。");
+        source=chunks[0];
+        try{parsed=JSON.parse(source);}catch(_){throw new Error("JSON形式が正しくありません。ChatGPTに再出力を依頼してください。");}
+      }
+      // JSON.parseは同名キーの後勝ちになるため、重複キーを拒否する。
+      let pos=0;
+      const space=()=>{while(/\s/.test(source[pos]||"")&&pos<source.length)pos++;};
+      const string=()=>{
+        const start=pos++;while(pos<source.length){const c=source[pos++];if(c==="\\")pos++;else if(c==='"')return JSON.parse(source.slice(start,pos));}
+        throw new Error("JSON文字列が不正です。");
+      };
+      const walk=level=>{
+        if(level>16)throw new Error("JSONの入れ子が深すぎます。");
+        space();const c=source[pos];
+        if(c==="{"){
+          pos++;space();const keys=new Set();if(source[pos]==="}"){pos++;return;}
+          while(pos<source.length){space();const k=string();if(keys.has(k))throw new Error("JSONに重複キーがあります。");keys.add(k);
+            space();pos++;walk(level+1);space();if(source[pos++]==="}")return;}
+        }else if(c==="["){
+          pos++;space();if(source[pos]==="]"){pos++;return;}
+          while(pos<source.length){walk(level+1);space();if(source[pos++]==="]")return;}
+        }else if(c==='"')string();
+        else {while(pos<source.length&&!/[\s,\]}]/.test(source[pos]))pos++;}
+      };
+      walk(0);return parsed;
+    }
+    function importObject(value,path,required,optional=[]) {
+      if(!value||typeof value!=="object"||Array.isArray(value))throw new Error(path+"はオブジェクトにしてください。");
+      const keys=Object.keys(value);
+      if(required.some(k=>!Object.prototype.hasOwnProperty.call(value,k)))throw new Error(path+"に必要な項目が不足しています。");
+      if(keys.some(k=>!required.includes(k)&&!optional.includes(k)))throw new Error(path+"に未対応の項目があります。");
+    }
+    function importText(value,path,limit=6000,empty=false) {
+      if(typeof value!=="string"||value.length>limit||(!empty&&!value.trim()))throw new Error(path+"は"+limit+"文字以内の"+(empty?"文字列":"空欄でない文字列")+"にしてください。");
+      if(limit===200&&/[\r\n]/.test(value))throw new Error(path+"は1行で入力してください。");
+    }
+    function validateTeachingImport(value,problemId,reviewed=false) {
+      importObject(value,"JSON",["schema_version","analysis_type","problem_id","session_name","summary","data"]);
+      if(value.schema_version!=="1.0")throw new Error("未対応のschema_versionです（1.0のみ）。");
+      if(value.analysis_type!=="teaching_research")throw new Error("教材研究（teaching_research）以外の分析種別です。");
+      if(value.problem_id!==problemId)throw new Error("対象の問題IDが一致しません。現在の大問のJSONを使用してください。");
+      importText(value.session_name,"セッション名",200);importText(value.summary,"概要",6000,true);
+      importObject(value.data,"data",IMPORT_SECTIONS.map(s=>s.key));
+      const orders=new Set();
+      for(const section of IMPORT_SECTIONS){
+        const rows=value.data[section.key];
+        if(!Array.isArray(rows)||rows.length>100)throw new Error(section.label+"は100件以内の配列にしてください。");
+        rows.forEach((item,index)=>{
+          const path=section.label+" "+(index+1)+"件目";
+          if(!section.fields){importText(item,path);return;}
+          importObject(item,path,section.fields.map(f=>f[0]),section.key==="memo_candidates"?["save_scope"]:[]);
+          for(const [key,label,type] of section.fields){
+            const v=item[key];
+            if(Array.isArray(type)){if(!type.includes(v))throw new Error(path+"の"+label+"が不正です。");}
+            else if(type==="order"||type==="ref"){
+              if(type==="ref"&&v===null)continue;
+              if(!Number.isInteger(v)||v<1||v>999)throw new Error(path+"の"+label+"は1〜999の整数"+(type==="ref"?"またはnull":"")+"にしてください。");
+              if(type==="order"){if(orders.has(v))throw new Error("意味段落の番号が重複しています。");orders.add(v);}
+            }else importText(v,path+"の"+label,type==="text"?200:6000);
+          }
+          if(section.key==="memo_candidates"&&Object.prototype.hasOwnProperty.call(item,"save_scope")&&!["session","problem"].includes(item.save_scope))throw new Error(path+"の保存先が不正です。");
+          if(reviewed&&section.key==="memo_candidates"&&!Object.prototype.hasOwnProperty.call(item,"save_scope"))throw new Error(path+"の保存先を選択してください。");
+        });
+      }
+      for(const section of IMPORT_SECTIONS.filter(s=>s.fields?.some(f=>f[0]==="segment_order"))){
+        value.data[section.key].forEach((item,index)=>{
+          if(item.segment_order!==null&&!orders.has(item.segment_order))throw new Error(section.label+" "+(index+1)+"件目：関連段落 "+item.segment_order+" が存在しません。");
+        });
+      }
+      return value;
+    }
+    function invalidateImportOutput() {
+      importUI("output").value="";importUI("output-panel").hidden=true;importUI("output-status").textContent="";
+    }
+    function clearImportReview() {
+      importParsed=false;importUI("review").hidden=true;importUI("sections").replaceChildren();
+      importUI("counts").textContent="";importUI("session").value="";importUI("summary").value="";
+      importUI("review-status").textContent="";invalidateImportOutput();
+    }
+    function resetImportContent() {
+      clearImportReview();importTarget=null;importUI("raw").value="";importUI("raw").disabled=true;
+      importUI("target").textContent="";importUI("status").textContent="";importUI("parse").disabled=true;importUI("template").disabled=true;
+    }
+    function closeTeachingImport(restore=true) {
+      const wasOpen=importOpen,button=importReturn;
+      importRequest++;importOpen=false;importReturn=null;resetImportContent();
+      importUI("root").hidden=true;document.body.classList.remove("math-import-active");
+      if(wasOpen&&restore){if(button?.isConnected)button.focus({preventScroll:true});window.scrollTo(0,importScroll);}
+    }
+    async function checkImportTarget(result,active) {
+      const {data:problem,error:problemError}=await client.from("math_problems")
+        .select("id,problem_set_id,problem_code,order_no,original_label").eq("id",result.id).eq("problem_set_id",result.set.id).is("deleted_at",null).maybeSingle();
+      if(!active())return null;
+      if(problemError||!problem||problem.problem_set_id!==result.set.id)throw new Error("対象の大問を確認できません。");
+      const {data:set,error:setError}=await client.from("math_problem_sets")
+        .select("id,set_code,year,source_type").eq("id",problem.problem_set_id).eq("status","registered").is("deleted_at",null).maybeSingle();
+      if(!active())return null;
+      if(setError||!set)throw new Error("登録済みの問題セットを確認できません。");
+      return {id:problem.id,problem,set};
+    }
+    async function openTeachingImport(result,button) {
+      if(!result||importOpen||printOpen||!canLeaveRegisteredEditor())return;
+      closeRegisteredEditor();
+      const request=++importRequest;importOpen=true;importReturn=button;importScroll=window.scrollY||0;
+      resetImportContent();importUI("root").hidden=false;document.body.classList.add("math-import-active");
+      importUI("target").textContent="対象を確認しています...";window.scrollTo(0,0);importUI("back").focus();
+      const active=()=>importOpen&&request===importRequest;
+      try{
+        const target=await checkImportTarget(result,active);if(!active()||!target)return;
+        importTarget=target;importUI("target").textContent=printResultTitle(target)+" ｜ 問題ID："+target.id;
+        importUI("raw").disabled=false;importUI("parse").disabled=false;importUI("template").disabled=false;
+        importUI("status").textContent="JSONを貼り付けてください。";
+      }catch(error){if(active())importUI("status").textContent=error.message;}
+    }
+    function importField(key,label,type,value) {
+      const wrap=document.createElement("label");wrap.textContent=label;
+      let control;
+      if(Array.isArray(type)){
+        control=document.createElement("select");
+        for(const option of type)control.appendChild(new Option(option==="key"?"重要":option==="normal"?"通常":option==="session"?"今回の分析セッションのみ":option==="problem"?"大問の恒久指導メモ（候補）":option,option));
+      }else if(type==="long"){
+        control=document.createElement("textarea");control.rows=3;control.maxLength=6000;
+      }else{
+        control=document.createElement("input");control.type=type==="ref"||type==="order"?"number":"text";
+        if(control.type==="number"){control.min="1";control.max="999";control.step="1";}else control.maxLength=200;
+      }
+      control.dataset.field=key;control.value=value??"";wrap.appendChild(control);return wrap;
+    }
+    function renderImportReview(value) {
+      clearImportReview();importParsed=true;
+      importUI("session").value=value.session_name;importUI("summary").value=value.summary;
+      importUI("counts").textContent=IMPORT_SECTIONS.map(s=>s.label+" "+value.data[s.key].length+"件").join(" ｜ ");
+      const area=importUI("sections");
+      for(const section of IMPORT_SECTIONS){
+        const box=document.createElement("section");box.className="teaching-import-section";box.dataset.section=section.key;
+        const title=document.createElement("h3");title.textContent=section.label;box.appendChild(title);
+        if(!value.data[section.key].length){box.appendChild(printElement("p","","候補なし"));area.appendChild(box);continue;}
+        value.data[section.key].forEach((item,index)=>{
+          const row=document.createElement("div");row.className="teaching-import-row";row.dataset.index=index;
+          const label=document.createElement("label"),check=document.createElement("input");
+          check.type="checkbox";check.dataset.adopt="true";check.checked=section.key!=="memo_candidates";
+          label.append(check,document.createTextNode(" "+(index+1)+"件目を採用"));row.appendChild(label);
+          if(!section.fields)row.appendChild(importField("value","内容","long",item));
+          else{
+            for(const [key,name,type] of section.fields)row.appendChild(importField(key,name,type,item[key]));
+            // AIが指定した保存先は信用せず、本人が確認画面で選択する。
+            if(section.key==="memo_candidates")row.appendChild(importField("save_scope","保存先（予定）",["session","problem"],"session"));
+          }
+          box.appendChild(row);
+        });
+        area.appendChild(box);
+      }
+      importUI("review").hidden=false;
+      importUI("review-status").textContent="内容を確認し、採用・修正を選んでください。";
+    }
+    function readReviewedImport() {
+      const value={schema_version:"1.0",analysis_type:"teaching_research",problem_id:importTarget.id,
+        session_name:importUI("session").value,summary:importUI("summary").value,data:{}};
+      for(const section of IMPORT_SECTIONS){
+        const box=[...importUI("sections").children].find(node=>node.dataset.section===section.key);
+        const rows=[...box.querySelectorAll(".teaching-import-row")].filter(row=>row.querySelector("[data-adopt]").checked);
+        value.data[section.key]=rows.map(row=>{
+          const field=key=>row.querySelector('[data-field="'+key+'"]').value;
+          if(!section.fields)return field("value");
+          const item=Object.fromEntries(section.fields.map(([key,_,type])=>{
+            const raw=field(key);
+            return [key,type==="order"||type==="ref"?(raw===""?null:Number(raw)):raw];
+          }));
+          if(section.key==="memo_candidates")item.save_scope=field("save_scope");
+          return item;
+        });
+      }
+      validateTeachingImport(value,importTarget.id,true);
+      if(JSON.stringify(value,null,2).length>IMPORT_LIMIT)throw new Error("確認済みJSONが20万文字を超えています。");
+      return value;
+    }
+    async function copyImportText(control,status,request) {
+      control.focus();control.select();
+      try{
+        if(!navigator.clipboard?.writeText)throw new Error("clipboard");
+        await navigator.clipboard.writeText(control.value);
+        if(importOpen&&request===importRequest)status.textContent="コピーしました。";
+      }catch(_){if(importOpen&&request===importRequest)status.textContent="選択しました。Ctrl+C（Macは⌘+C）でコピーしてください。";}
+    }
+    importUI("back").addEventListener("click",()=>{
+      if(importUI("raw").value.trim()&&!confirm("入力・確認内容はこの画面を閉じると消えます。戻りますか？"))return;
+      closeTeachingImport();
+    });
+    importUI("raw").addEventListener("input",()=>{
+      clearImportReview();importUI("status").textContent="JSONを解析し直してください。";
+    });
+    importUI("parse").addEventListener("click",()=>{
+      if(!importTarget||!importOpen)return;
+      clearImportReview();
+      try{
+        const value=validateTeachingImport(parseTeachingJson(importUI("raw").value),importTarget.id);
+        renderImportReview(value);importUI("status").textContent="JSON形式・対象ID・分析種別・バージョンを確認しました。下の内容をご確認ください。";
+      }catch(error){importUI("status").textContent=error.message;}
+    });
+    importUI("review").addEventListener("input",()=>{invalidateImportOutput();importUI("review-status").textContent="変更後に確認済みJSONを作成してください。";});
+    importUI("review").addEventListener("change",()=>{invalidateImportOutput();importUI("review-status").textContent="変更後に確認済みJSONを作成してください。";});
+    importUI("confirm").addEventListener("click",()=>{
+      invalidateImportOutput();
+      if(!importTarget||!importParsed||!importOpen)return;
+      try{
+        importUI("output").value=JSON.stringify(readReviewedImport(),null,2);
+        importUI("output-panel").hidden=false;
+        importUI("review-status").textContent="確認済みJSONを作成しました。DBには保存していません。";
+      }catch(error){importUI("review-status").textContent=error.message;}
+    });
+    importUI("template").addEventListener("click",async()=>{
+      if(!importTarget)return;
+      const template=JSON.stringify(teachingImportTemplate(importTarget.id),null,2),request=importRequest;
+      try{
+        if(!navigator.clipboard?.writeText)throw new Error("clipboard");
+        await navigator.clipboard.writeText(template);
+        if(importOpen&&request===importRequest)importUI("status").textContent="形式例をコピーしました。";
+      }catch(_){
+        if(!importOpen||request!==importRequest)return;
+        if(importUI("raw").value.trim()&&!confirm("入力欄を形式例で置き換えますか？"))return;
+        clearImportReview();importUI("raw").value=template;importUI("raw").focus();importUI("raw").select();
+        importUI("status").textContent="形式例を入力欄に表示しました。Ctrl+Cでコピーできます（例示データです）。";
+      }
+    });
+    importUI("copy").addEventListener("click",()=>{
+      if(!importUI("output-panel").hidden)copyImportText(importUI("output"),importUI("output-status"),importRequest);
+    });
+    importUI("download").addEventListener("click",()=>{
+      if(!importTarget||importUI("output-panel").hidden||!importUI("output").value)return;
+      const text=importUI("output").value;
+      let url=null,link=null;
+      try{
+        url=URL.createObjectURL(new Blob([text],{type:"application/json;charset=utf-8"}));
+        link=document.createElement("a");link.href=url;link.download="math-teaching-reviewed-"+String(importTarget.id).replace(/[^a-zA-Z0-9_-]/g,"_")+".json";
+        document.body.appendChild(link);link.click();
+        importUI("output-status").textContent="端末へのダウンロードを開始しました。DBには保存していません。";
+      }catch(_){importUI("output-status").textContent="ダウンロードできませんでした。JSONをコピーして端末に保存してください。";}
+      finally{link?.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    });
+    searchUI("viewer-import").addEventListener("click",()=>openTeachingImport(searchViewerCurrent,searchUI("viewer-import")));
+    teachingUI("import").addEventListener("click",()=>openTeachingImport(teachingTarget,teachingUI("import")));
 
     /* ===== 登録済み大問：検索から独立した編集（登録ウィザードは変更しない） ===== */
     const editUI = id => searchUI("edit-"+id);
