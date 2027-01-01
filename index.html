@@ -289,6 +289,8 @@
     }
     .search-tag-list label { overflow-wrap: anywhere; }
     .search-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    #search-detail-view [hidden] { display:none !important; }
+    #search-similar-panel select { width:auto; max-width:100%; }
     .search-result {
       padding: 14px 0;
       border-bottom: 1px solid #e0e6e8;
@@ -756,14 +758,44 @@
               <button type="button" id="search-viewer-back" class="secondary-button">← 検索結果へ戻る</button>
               <button type="button" id="search-viewer-print" class="primary-button">この1題を印刷</button>
               <button type="button" id="search-viewer-edit" class="secondary-button">大問情報を編集</button>
+              <button type="button" id="search-viewer-similar" class="secondary-button" disabled>類題検索</button>
+              <button type="button" id="search-viewer-similar-return" class="secondary-button" hidden>類題候補へ戻る</button>
             </div>
             <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
             <p id="search-viewer-meta"></p>
-            <div class="search-actions" aria-label="同じ問題セット内の移動">
+            <div id="search-viewer-navigation" class="search-actions" aria-label="同じ問題セット内の移動">
               <button type="button" id="search-viewer-prev" class="secondary-button" disabled>← 前の大問</button>
               <span id="search-viewer-position" role="status" aria-live="polite"></span>
               <button type="button" id="search-viewer-next" class="secondary-button" disabled>次の大問 →</button>
             </div>
+            <section id="search-similar-panel" hidden aria-label="類題検索">
+              <h2>類題検索</h2>
+              <p id="search-similar-anchor"></p>
+              <div class="search-actions">
+                <label for="search-similar-mode">似ている観点</label>
+                <select id="search-similar-mode">
+                  <option value="overall">総合的に似ている</option>
+                  <option value="setting">問題設定が似ている</option>
+                  <option value="method">解法・着眼点が似ている</option>
+                  <option value="content">数学的内容が似ている</option>
+                </select>
+                <button type="button" id="search-similar-submit" class="primary-button">類題を検索</button>
+                <button type="button" id="search-similar-close" class="secondary-button">基準の問題へ戻る</button>
+              </div>
+              <p><small>分類・登録タグの一致に基づく検索です。問題文や画像の意味をAIで比較するものではありません。問題設定は内容タグを手掛かりにします。観点変更・再検索で印刷選択を解除します。</small></p>
+              <div class="search-actions">
+                <span id="search-similar-count">0題選択</span>
+                <button type="button" id="search-similar-print" class="primary-button" disabled>選んだ類題を印刷</button>
+                <button type="button" id="search-similar-clear" class="secondary-button" disabled>選択を解除</button>
+              </div>
+              <p id="search-similar-status" role="status" aria-live="polite"></p>
+              <div id="search-similar-results"></div>
+              <div class="search-actions" id="search-similar-pagination" hidden>
+                <button type="button" id="search-similar-prev" class="secondary-button">前のページ</button>
+                <span id="search-similar-page-info"></span>
+                <button type="button" id="search-similar-next" class="secondary-button">次のページ</button>
+              </div>
+            </section>
             <div id="search-viewer-layout"><div id="search-viewer-image-area">
             <div class="search-actions" aria-label="表示する画像">
               <button type="button" class="secondary-button search-viewer-mode" data-view="problem" aria-pressed="true">問題</button>
@@ -2116,6 +2148,15 @@
           if(request===searchViewerRequest && searchViewerReturnButton===editButton && searchViewerCurrent?.id===result.id && editUI("panel").hidden) openRegisteredEditor(result.id);
         });
         card.appendChild(editButton);
+        const similarButton=document.createElement("button");
+        similarButton.type="button";similarButton.className="secondary-button";similarButton.style.marginLeft="8px";similarButton.textContent="類題検索";
+        similarButton.addEventListener("click",async()=>{
+          const loading=openSearchViewer(result.id,similarButton);
+          const request=searchViewerRequest;
+          await loading;
+          if(request===searchViewerRequest&&searchViewerCurrent?.id===result.id)startSimilarSearch();
+        });
+        card.appendChild(similarButton);
         const printLabel = printElement("label","search-print-select");
         const printCheck = document.createElement("input");
         printCheck.type = "checkbox";
@@ -2194,6 +2235,7 @@
     }
     function clearSearchViewer() {
       closeRegisteredEditor();
+      resetSimilarSession();
       searchViewerRequest++;
       searchViewerOpen = false;
       searchViewerProblemId = null;
@@ -2201,6 +2243,7 @@
       resetViewerNavigation();
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
+      searchUI("viewer-similar").disabled = true;
       searchUI("detail-view").hidden = true;
       searchUI("list-view").hidden = false;
       searchUI("viewer-title").textContent = "";
@@ -2320,6 +2363,7 @@
       resetViewerNavigation("大問の順番を確認しています...");
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
+      searchUI("viewer-similar").disabled = true;
       searchUI("viewer-title").textContent = searchDataText(base.set.set_code);
       searchUI("viewer-meta").textContent = "";
       searchUI("viewer-status").textContent = "画像を読み込んでいます...";
@@ -2373,6 +2417,7 @@
         else resetViewerNavigation("大問の順番を取得できませんでした。");
         searchUI("viewer-print").disabled = false;
         searchUI("viewer-edit").disabled = false;
+        searchUI("viewer-similar").disabled = false;
 
         const regions = await searchReadRows("math_problem_regions",
           "id, source_file_id, page_number, crop_x, crop_y, crop_width, crop_height, display_order",
@@ -2435,6 +2480,217 @@
     for (const button of document.querySelectorAll(".search-viewer-mode")) {
       button.addEventListener("click", () => setSearchViewerMode(button.dataset.view));
     }
+
+    // ===== 類題検索：登録済みの分類・タグによる説明可能な順位付け =====
+    const similarUI = id=>searchUI("similar-"+id);
+    const SIMILAR_PAGE_SIZE=30;
+    let similarSession=null, similarRequest=0, similarShowing=false, similarBusy=false;
+    let similarMatches=[], similarPage=0, similarSelection=new Map();
+
+    function setSimilarShowing(show) {
+      similarShowing=show;
+      similarUI("panel").hidden=!show;
+      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-similar"])
+        searchUI(id).hidden=show;
+      searchUI("viewer-similar-return").hidden=show||!similarSession;
+    }
+    function resetSimilarSession() {
+      similarRequest++;similarSession=null;similarBusy=false;
+      similarMatches=[];similarPage=0;similarSelection.clear();
+      setSimilarShowing(false);
+      similarUI("results").replaceChildren();
+      similarUI("anchor").textContent="";
+      similarUI("status").textContent="";
+      similarUI("mode").value="overall";
+      similarUI("mode").disabled=false;similarUI("submit").disabled=false;
+      similarUI("pagination").hidden=true;
+      updateSimilarSelection();
+    }
+    function updateSimilarSelection() {
+      similarUI("count").textContent=similarSelection.size+"題選択";
+      similarUI("print").disabled=similarBusy||!similarSelection.size;
+      similarUI("clear").disabled=similarBusy||!similarSelection.size;
+      similarUI("results").querySelectorAll("input[type=checkbox]").forEach(box=>box.checked=similarSelection.has(box.dataset.problemId));
+    }
+    function similarMode() {return similarUI("mode").value;}
+    function currentViewerMode() {
+      return document.querySelector('.search-viewer-mode[aria-pressed="true"]')?.dataset.view||"problem";
+    }
+    async function startSimilarSearch() {
+      if(!searchViewerCurrent||!searchViewerOpen||printOpen||!canLeaveRegisteredEditor())return;
+      closeRegisteredEditor();
+      resetSimilarSession();
+      similarSession={anchor:searchViewerCurrent,mode:currentViewerMode()};
+      similarUI("anchor").textContent="基準："+printResultTitle(similarSession.anchor)+" ｜ "+printResultSource(similarSession.anchor);
+      setSimilarShowing(true);
+      window.scrollTo(0,0);
+      await runSimilarSearch();
+    }
+    async function closeSimilarSearch() {
+      if(!similarSession||!canLeaveRegisteredEditor())return;
+      const {anchor,mode}=similarSession;
+      closeRegisteredEditor();resetSimilarSession();
+      setSearchViewerMode(mode);
+      await loadSearchViewer(anchor.id,anchor);
+    }
+    async function openSimilarCandidate(result) {
+      if(!similarShowing||similarBusy||!similarSession)return;
+      setSimilarShowing(false);
+      setSearchViewerMode("problem");
+      await loadSearchViewer(result.id,result);
+    }
+    function returnToSimilarResults() {
+      if(!similarSession||!searchViewerOpen||!canLeaveRegisteredEditor())return;
+      closeRegisteredEditor();
+      // 遅れて到着した候補画像の結果は、この一覧上に反映させない。
+      searchViewerRequest++;
+      searchViewerCurrent=null;searchViewerProblemId=null;
+      searchUI("viewer-problem-images").replaceChildren();
+      searchUI("viewer-solution-images").replaceChildren();
+      setSimilarShowing(true);
+      window.scrollTo(0,0);
+    }
+    function similarIntersection(left,right) {
+      const other=new Set(right);return [...new Set(left)].filter(id=>other.has(id));
+    }
+    function similarOverlap(left,right) {
+      const union=new Set([...left,...right]).size;
+      return union?similarIntersection(left,right).length/union:0;
+    }
+    function similarMetrics(a,b,mode) {
+      const primary=!!a.problem.primary_field_id&&a.problem.primary_field_id===b.problem.primary_field_id;
+      const middle=!!a.problem.middle_category_id&&a.problem.middle_category_id===b.problem.middle_category_id;
+      const commonContent=similarIntersection(a.contentIds,b.contentIds);
+      const commonMethod=similarIntersection(a.methodIds,b.methodIds);
+      const af=[a.problem.primary_field_id,...a.relatedIds].filter(Boolean);
+      const bf=[b.problem.primary_field_id,...b.relatedIds].filter(Boolean);
+      const commonFields=similarIntersection(af,bf);
+      const c=similarOverlap(a.contentIds,b.contentIds),m=similarOverlap(a.methodIds,b.methodIds),f=similarOverlap(af,bf);
+      // 問題設定は内容タグを代理指標とし、解法モードは解法タグが共通する候補のみ。
+      const score=mode==="setting"?(commonContent.length?8*c+2*middle+f:0):
+        mode==="method"?(commonMethod.length?10*m:0):
+        mode==="content"?4*primary+6*middle+5*c+2*f:
+        3*primary+5*middle+5*c+5*m+2*f;
+      return {score,primary,middle,commonContent,commonMethod,commonFields};
+    }
+    async function readSimilarPool() {
+      const [sets,fields,middle,content,method,universities]=await Promise.all([
+        searchReadRows("math_problem_sets","id, set_code, year, source_type",["id"],q=>q.eq("status","registered").is("deleted_at",null)),
+        searchReadRows("math_fields","id, name",["id"]),
+        searchReadRows("math_middle_categories","id, name",["id"]),
+        searchReadRows("math_content_tags","id, name",["id"]),
+        searchReadRows("math_method_tags","id, name",["id"]),
+        searchReadRows("math_universities","id, name",["id"])
+      ]);
+      const setMap=new Map(sets.map(set=>[set.id,set]));
+      const [problems,examDetails]=await Promise.all([
+        searchReadByIds("math_problems","id, problem_set_id, order_no, original_label, primary_field_id, middle_category_id, difficulty_level, baseline_minutes",["id"],"problem_set_id",sets.map(set=>set.id),q=>q.is("deleted_at",null)),
+        searchReadByIds("math_university_exam_details","problem_set_id, university_id",["problem_set_id"],"problem_set_id",sets.filter(set=>set.source_type==="大学入試").map(set=>set.id))
+      ]);
+      const ids=problems.map(problem=>problem.id);
+      const [relatedRows,contentRows,methodRows]=await Promise.all([
+        searchReadByIds("math_problem_related_fields","problem_id, field_id",["problem_id","field_id"],"problem_id",ids),
+        searchReadByIds("math_problem_content_tags","problem_id, content_tag_id",["problem_id","content_tag_id"],"problem_id",ids),
+        searchReadByIds("math_problem_method_tags","problem_id, method_tag_id",["problem_id","method_tag_id"],"problem_id",ids)
+      ]);
+      const relatedMap=searchValuesByKey(relatedRows,"problem_id","field_id"),
+        contentMap=searchValuesByKey(contentRows,"problem_id","content_tag_id"),
+        methodMap=searchValuesByKey(methodRows,"problem_id","method_tag_id"),
+        examMap=new Map(examDetails.map(row=>[row.problem_set_id,row.university_id]));
+      const names={fields:searchNameMap(fields),middle:searchNameMap(middle),content:searchNameMap(content),method:searchNameMap(method),universities:searchNameMap(universities)};
+      const rows=new Map();
+      for(const problem of problems) {
+        const set=setMap.get(problem.problem_set_id);if(!set)continue;
+        rows.set(problem.id,{id:problem.id,problem,set,
+          university:set.source_type==="大学入試"?searchLabel(names.universities,examMap.get(set.id)):"",
+          primary:searchLabel(names.fields,problem.primary_field_id),middle:searchLabel(names.middle,problem.middle_category_id),
+          relatedIds:[...(relatedMap.get(problem.id)||[])],contentIds:[...(contentMap.get(problem.id)||[])],methodIds:[...(methodMap.get(problem.id)||[])]});
+      }
+      return {rows,names};
+    }
+    function similarReasons(result,names) {
+      const {primary,middle,commonContent,commonMethod,commonFields}=result.metrics;
+      const parts=[];
+      if(primary)parts.push("主分野："+result.primary);
+      if(middle)parts.push("中分類："+result.middle);
+      if(commonContent.length)parts.push("共通の内容タグ："+commonContent.map(id=>searchLabel(names.content,id)).join("・"));
+      if(commonMethod.length)parts.push("共通の解法タグ："+commonMethod.map(id=>searchLabel(names.method,id)).join("・"));
+      const related=commonFields.filter(id=>!primary||id!==result.problem.primary_field_id);
+      if(related.length)parts.push("共通の分野："+related.map(id=>searchLabel(names.fields,id)).join("・"));
+      return parts.join(" ｜ ");
+    }
+    async function runSimilarSearch() {
+      if(!similarSession||!similarShowing)return;
+      const request=++similarRequest, session=similarSession, mode=similarMode();
+      const active=()=>request===similarRequest&&similarShowing&&searchViewerOpen&&similarSession===session;
+      similarBusy=true;similarMatches=[];similarPage=0;similarSelection.clear();
+      similarUI("mode").disabled=true;similarUI("submit").disabled=true;similarUI("results").replaceChildren();
+      similarUI("pagination").hidden=true;updateSimilarSelection();
+      similarUI("status").textContent="類題候補を検索しています...";
+      try {
+        const {rows,names}=await readSimilarPool();if(!active())return;
+        const anchor=rows.get(session.anchor.id);
+        if(!anchor||anchor.set.id!==session.anchor.set.id)throw new Error("anchor");
+        session.anchor=anchor;
+        similarUI("anchor").textContent="基準："+printResultTitle(anchor)+" ｜ "+printResultSource(anchor);
+        if(mode==="method"&&!anchor.methodIds.length) {
+          similarUI("status").textContent="基準の問題に解法タグが未設定のため、この観点では検索できません。";
+          return;
+        }
+        if(mode==="setting"&&!anchor.contentIds.length) {
+          similarUI("status").textContent="基準の問題に内容タグが未設定のため、この観点では検索できません。";
+          return;
+        }
+        similarMatches=[...rows.values()].filter(row=>row.id!==anchor.id).map(row=>{
+          const metrics=similarMetrics(anchor,row,mode);return {...row,metrics};
+        }).filter(row=>row.metrics.score>0).sort((a,b)=>b.metrics.score-a.metrics.score||
+          (Number(b.set.year)||0)-(Number(a.set.year)||0)||
+          String(a.set.set_code||"").localeCompare(String(b.set.set_code||""),"ja",{numeric:true})||
+          (Number(a.problem.order_no)||0)-(Number(b.problem.order_no)||0)||String(a.id).localeCompare(String(b.id)));
+        for(const row of similarMatches)row.reason=similarReasons(row,names);
+        renderSimilarPage();
+      } catch(error) {
+        if(active())similarUI("status").textContent=error.message==="anchor"?"基準の問題は閲覧できなくなりました。検索結果へ戻ってください。":"類題の取得に失敗しました。もう一度検索してください。";
+      } finally {
+        if(active()){similarBusy=false;similarUI("mode").disabled=false;similarUI("submit").disabled=false;updateSimilarSelection();}
+      }
+    }
+    function renderSimilarPage() {
+      const total=similarMatches.length,pages=Math.max(1,Math.ceil(total/SIMILAR_PAGE_SIZE));
+      similarPage=Math.max(0,Math.min(pages-1,similarPage));
+      const start=similarPage*SIMILAR_PAGE_SIZE;
+      similarUI("status").textContent=total?total+"題（"+(start+1)+"〜"+Math.min(total,start+SIMILAR_PAGE_SIZE)+"題を表示）":"登録された分類・タグから一致する類題は見つかりませんでした。";
+      similarUI("pagination").hidden=pages<=1;
+      similarUI("page-info").textContent=(similarPage+1)+" / "+pages;
+      similarUI("prev").disabled=similarPage===0;similarUI("next").disabled=similarPage+1>=pages;
+      const area=similarUI("results");area.replaceChildren();
+      for(const result of similarMatches.slice(start,start+SIMILAR_PAGE_SIZE)) {
+        const card=document.createElement("article");card.className="search-result similar-result";card.dataset.problemId=result.id;
+        const title=document.createElement("h3");title.textContent=printResultTitle(result);
+        const meta=document.createElement("p");meta.textContent=[printResultSource(result),result.primary,result.middle,"難易度："+searchDataText(result.problem.difficulty_level)].join(" ｜ ");
+        const reason=document.createElement("p");reason.textContent="一致した情報："+result.reason;
+        const actions=document.createElement("div");actions.className="search-actions";
+        const view=document.createElement("button");view.type="button";view.className="secondary-button";view.textContent="問題を見る";
+        view.addEventListener("click",()=>openSimilarCandidate(result));
+        const label=document.createElement("label"),box=document.createElement("input");
+        box.type="checkbox";box.dataset.problemId=result.id;box.checked=similarSelection.has(result.id);
+        box.addEventListener("change",()=>{if(box.checked)similarSelection.set(result.id,result);else similarSelection.delete(result.id);updateSimilarSelection();});
+        label.append(box,document.createTextNode(" 印刷用に選択"));actions.append(view,label);
+        card.append(title,meta,reason,actions);area.append(card);
+      }
+      updateSimilarSelection();
+    }
+    searchUI("viewer-similar").addEventListener("click",startSimilarSearch);
+    searchUI("viewer-similar-return").addEventListener("click",returnToSimilarResults);
+    similarUI("submit").addEventListener("click",runSimilarSearch);
+    similarUI("close").addEventListener("click",closeSimilarSearch);
+    similarUI("mode").addEventListener("change",runSimilarSearch);
+    similarUI("prev").addEventListener("click",()=>{similarPage--;renderSimilarPage();});
+    similarUI("next").addEventListener("click",()=>{similarPage++;renderSimilarPage();});
+    similarUI("clear").addEventListener("click",()=>{similarSelection.clear();updateSimilarSelection();});
+    similarUI("print").addEventListener("click",()=>{
+      if(!similarBusy&&similarShowing)openPrint([...similarSelection.values()],similarUI("print"),false);
+    });
 
     /* ===== 問題検索：A4印刷（読み取り専用） ===== */
     const printUI = id => document.getElementById("math-print-" + id);
