@@ -515,6 +515,30 @@
       #search-viewer-layout.editing #search-viewer-image-area,#search-edit-panel {max-height:none;overflow:visible;}
       #search-edit-ratio-wrap {display:none;}
     }
+    /* ===== 今日の問題 ===== */
+    .today-controls { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+    .today-count-choice { display:flex; gap:6px; padding:0; margin:0; border:0; flex-wrap:wrap; }
+    .today-count-choice legend { font-size:13px; color:#455a64; font-weight:600; margin-bottom:5px; }
+    .today-count-choice label { display:inline-flex; align-items:center; gap:5px; border:1px solid #cfd8dc; border-radius:9px; padding:8px 12px; cursor:pointer; background:white; }
+    .today-count-choice label:has(input:checked) { border-color:#176b70; background:#e6f1f1; color:#176b70; font-weight:600; }
+    .today-count-choice input { accent-color:#176b70; }
+    .today-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .today-heading h2 { margin:0; }
+    .today-result { display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid #e0e6e8; }
+    .today-result:last-child { border-bottom:0; }
+    .today-result-number { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:50%; color:#176b70; background:#e6f1f1; font-weight:700; }
+    .today-result-info { flex:1; min-width:0; overflow-wrap:anywhere; }
+    .today-result-info h3 { font-size:16px; margin:0 0 6px; }
+    .today-result-info p { font-size:13px; margin:4px 0; }
+    .today-result-info .today-reason { color:#546870; }
+    #today-status { font-size:14px; color:#455a64; }
+    #today-status.error { color:#9b3400; font-weight:600; }
+    #page-today button:disabled { opacity:.45; cursor:not-allowed; }
+    @media(max-width:600px) {
+      .today-result { flex-wrap:wrap; gap:8px; }
+      .today-result-info { flex-basis:calc(100% - 52px); }
+      .today-result button { margin-left:48px; }
+    }
   </style>
 </head>
 
@@ -805,10 +829,24 @@
 
           <div class="card">
             <h2>問題を選ぶ</h2>
-            <p>
-              おすすめ・新規中心・復習中心・苦手重点などの
-              出題機能をここに実装していきます。
-            </p>
+            <p>登録済みの問題から、問題画像の切り抜き情報がある大問を分野の偏りを抑えて選びます。</p>
+            <div class="today-controls">
+              <fieldset class="today-count-choice" id="today-count-choice">
+                <legend>題数</legend>
+                <label><input name="today-count" type="radio" value="1"> 1題</label>
+                <label><input name="today-count" type="radio" value="3" checked> 3題</label>
+                <label><input name="today-count" type="radio" value="5"> 5題</label>
+              </fieldset>
+              <button type="button" id="today-select" class="primary-button">問題を選ぶ</button>
+            </div>
+            <p><small>1日に何度でも選び直せます。同じ組に同一大問は入りません。演習履歴による選出はまだ使用していません。実画像は印刷時に読み込みます。</small></p>
+          </div>
+          <div class="card">
+            <div class="today-heading"><h2>選出結果<span id="today-selected-count"></span></h2>
+              <button type="button" id="today-print" class="primary-button" disabled>選出した問題を印刷</button>
+            </div>
+            <p id="today-status" role="status" aria-live="polite">題数を選んで「問題を選ぶ」を押してください。</p>
+            <div id="today-results"></div>
           </div>
         </section>
 
@@ -1687,6 +1725,7 @@
 
     function showPage(pageName) {
       if (!canLeaveRegisteredEditor()) return;
+      if (pageName !== "today") cancelTodayLoad();
 
       document
         .querySelectorAll(".page")
@@ -1865,6 +1904,7 @@
     function resetSearchSession() {
       searchRequest++;
       searchEditChanged = false;
+      resetTodaySession();
       resetPrintSession();
       clearSearchViewer();
       searchViewerReturnButton = null;
@@ -2905,6 +2945,198 @@
     editUI("reload").addEventListener("click",()=>{if(canLeaveRegisteredEditor()&&searchViewerProblemId)openRegisteredEditor(searchViewerProblemId);});
     editUI("save").addEventListener("click",saveRegisteredEditor);
     searchUI("viewer-edit").addEventListener("click",()=>{if(editUI("panel").hidden&&searchViewerProblemId)openRegisteredEditor(searchViewerProblemId);});
+
+    /* ===== 今日の問題：履歴に依存しない登録済み大問の選出 ===== */
+    const todayUI = id=>document.getElementById("today-"+id);
+    let todayRequest = 0;
+    let todayBusy = false;
+    let todayPool = [];
+    let todaySelected = [];
+    function todayStatus(message,error=false) {
+      todayUI("status").textContent=message;
+      todayUI("status").classList.toggle("error",error);
+    }
+    function todayCount() {
+      return Number(document.querySelector('input[name="today-count"]:checked')?.value)||3;
+    }
+    function todayActive(request) {
+      return request===todayRequest && document.getElementById("page-today").classList.contains("active");
+    }
+    function cancelTodayLoad() {
+      if(!todayBusy)return;
+      todayRequest++;
+      todayBusy=false;
+      todayStatus(todaySelected.length?"選出を中断しました。前回の選出結果を保持しています。":"選出を中断しました。もう一度「問題を選ぶ」を押してください。");
+      renderTodayResults();
+    }
+    function resetTodaySession() {
+      todayRequest++;
+      todayBusy=false;
+      todayPool=[];
+      todaySelected=[];
+      document.querySelector('input[name="today-count"][value="3"]').checked=true;
+      todayStatus("題数を選んで「問題を選ぶ」を押してください。");
+      renderTodayResults();
+    }
+    async function readTodayCandidates(active) {
+      const [sets,fields,universities]=await Promise.all([
+        searchReadRows("math_problem_sets","id,set_code,year,source_type",["id"],query=>query.eq("status","registered").is("deleted_at",null)),
+        searchReadRows("math_fields","id,name",["id"]),
+        searchReadRows("math_universities","id,name",["id"])
+      ]);
+      if(!active())return [];
+      const setMap=new Map(sets.map(set=>[set.id,set]));
+      const [problems,examDetails]=await Promise.all([
+        searchReadByIds("math_problems","id,problem_set_id,problem_code,order_no,original_label,primary_field_id,difficulty_level,baseline_minutes",
+          ["id"],"problem_set_id",sets.map(set=>set.id),query=>query.is("deleted_at",null)),
+        searchReadByIds("math_university_exam_details","problem_set_id,university_id",["problem_set_id"],"problem_set_id",
+          sets.filter(set=>set.source_type==="大学入試").map(set=>set.id))
+      ]);
+      if(!active())return [];
+      const problemMap=new Map(problems.filter(problem=>setMap.has(problem.problem_set_id)).map(problem=>[problem.id,problem]));
+      const regions=await searchReadByIds("math_problem_regions",
+        "id,problem_id,source_file_id,crop_x,crop_y,crop_width,crop_height",
+        ["id"],"problem_id",[...problemMap.keys()]);
+      if(!active())return [];
+      const files=await searchReadByIds("math_source_files",
+        "id,problem_set_id,file_role,original_filename,storage_path,mime_type",["id"],"id",regions.map(region=>region.source_file_id));
+      if(!active())return [];
+      const fileMap=new Map(files.map(file=>[file.id,file]));
+      const eligible=new Map();
+      for(const region of regions) {
+        const problem=problemMap.get(region.problem_id);
+        if(!problem)continue;
+        const entry=eligible.get(problem.id)||{hasProblem:false,invalid:false};
+        const file=fileMap.get(region.source_file_id);
+        // 印刷時と同じ所属・役割の確認。問題の原本画像情報がない大問は候補にしない。
+        if(!file||file.problem_set_id!==problem.problem_set_id||!["problem","solution"].includes(file.file_role))entry.invalid=true;
+        else if(file.file_role==="problem"){
+          if(viewerCropGeometry(region)&&viewerImageSupported(file)&&file.storage_path)entry.hasProblem=true;
+          else entry.invalid=true;
+        }
+        eligible.set(problem.id,entry);
+      }
+      const fieldNames=searchNameMap(fields),universityNames=searchNameMap(universities);
+      const examMap=new Map(examDetails.map(detail=>[detail.problem_set_id,detail.university_id]));
+      return [...problemMap.values()].filter(problem=>{
+        const entry=eligible.get(problem.id);
+        return entry?.hasProblem&&!entry.invalid;
+      }).map(problem=>{
+        const set=setMap.get(problem.problem_set_id);
+        return {id:problem.id,problem,set,
+          primary:searchLabel(fieldNames,problem.primary_field_id),
+          university:set.source_type==="大学入試"?searchLabel(universityNames,examMap.get(set.id)):""
+        };
+      });
+    }
+    // 既に選んだ主分野が少ない候補を優先し、同数なら別セットを優先、同点はランダム。
+    function pickTodayCandidate(pool,selected,random=Math.random) {
+      if(!pool.length)return null;
+      const fieldCounts=new Map(),setCounts=new Map();
+      for(const row of selected){
+        const field=row.problem.primary_field_id||"";
+        fieldCounts.set(field,(fieldCounts.get(field)||0)+1);
+        setCounts.set(row.set.id,(setCounts.get(row.set.id)||0)+1);
+      }
+      const fieldScore=row=>fieldCounts.get(row.problem.primary_field_id||"")||0;
+      const minField=Math.min(...pool.map(fieldScore));
+      const balanced=pool.filter(row=>fieldScore(row)===minField);
+      const setScore=row=>setCounts.get(row.set.id)||0;
+      const minSet=Math.min(...balanced.map(setScore));
+      const options=balanced.filter(row=>setScore(row)===minSet);
+      return options[Math.floor(random()*options.length)]||options[0];
+    }
+    function chooseTodayQuestions(pool,count,previous=[],random=Math.random) {
+      const available=[...new Map(pool.map(row=>[row.id,row])).values()];
+      const selected=[];
+      const oldIds=new Set(previous.map(row=>row.id));
+      // 候補に余裕があれば、選び直しで前回とまったく同じ組にならないようにする。
+      const outside=available.filter(row=>!oldIds.has(row.id));
+      if(previous.length&&outside.length&&count>0) {
+        const next=pickTodayCandidate(outside,selected,random);
+        selected.push(next);available.splice(available.findIndex(row=>row.id===next.id),1);
+      }
+      while(selected.length<count&&available.length){
+        const next=pickTodayCandidate(available,selected,random);
+        selected.push(next);available.splice(available.findIndex(row=>row.id===next.id),1);
+      }
+      return selected;
+    }
+    function renderTodayResults() {
+      const area=todayUI("results");area.replaceChildren();
+      todayUI("selected-count").textContent=todaySelected.length?"（"+todaySelected.length+"題）":"";
+      todayUI("select").textContent=todaySelected.length?"選び直す":"問題を選ぶ";
+      todayUI("select").disabled=todayBusy;
+      todayUI("count-choice").disabled=todayBusy;
+      todayUI("print").disabled=todayBusy||!todaySelected.length;
+      const selectedIds=new Set(todaySelected.map(row=>row.id));
+      const alternative=todayPool.some(row=>!selectedIds.has(row.id));
+      todaySelected.forEach((result,index)=>{
+        const row=document.createElement("article");row.className="today-result";row.dataset.problemId=result.id;
+        const badge=document.createElement("span");badge.className="today-result-number";badge.textContent=index+1;
+        const info=document.createElement("div");info.className="today-result-info";
+        const title=document.createElement("h3");title.textContent=printResultTitle(result);info.appendChild(title);
+        for(const line of [
+          printResultSource(result),
+          "主分野："+result.primary+" ／ 難易度："+searchDataText(result.problem.difficulty_level)+" ／ 目安："+searchDataText(result.problem.baseline_minutes,"分")
+        ]){const p=document.createElement("p");p.textContent=line;info.appendChild(p);}
+        const reason=document.createElement("p");reason.className="today-reason";
+        const fieldCount=todaySelected.filter(item=>(item.problem.primary_field_id||"")===(result.problem.primary_field_id||"")).length;
+        reason.textContent="選出理由：登録済み・問題画像の切り抜き情報あり。"+(result.problem.primary_field_id
+          ? "この組の主分野「"+result.primary+"」は"+fieldCount+"題（分野バランス重視）。"
+          : "主分野未設定ですが、画像範囲があるため候補に含めました。");
+        info.appendChild(reason);
+        const swap=document.createElement("button");swap.className="secondary-button today-swap";swap.type="button";swap.textContent="入れ替え";
+        swap.setAttribute("aria-label",(index+1)+"題目を入れ替え");
+        swap.disabled=todayBusy||!alternative;
+        swap.addEventListener("click",()=>swapTodayQuestion(index));
+        row.append(badge,info,swap);area.appendChild(row);
+      });
+      if(todaySelected.length&&!alternative&&!todayBusy){
+        const p=document.createElement("p");p.className="today-reason";
+        p.textContent="現在の候補に入れ替え可能な別の大問がありません。問題を追加登録したら「選び直す」で再取得できます。";
+        area.appendChild(p);
+      }
+    }
+    async function selectTodayQuestions() {
+      if(todayBusy)return;
+      const count=todayCount();
+      if(![1,3,5].includes(count))return;
+      const request=++todayRequest;
+      const previous=todaySelected.slice();
+      todayBusy=true;renderTodayResults();todayStatus("登録済みの問題候補を読み込んでいます...");
+      try{
+        const candidates=await readTodayCandidates(()=>todayActive(request));
+        if(!todayActive(request))return;
+        todayPool=candidates;
+        todaySelected=chooseTodayQuestions(todayPool,count,previous);
+        if(!todaySelected.length)todayStatus("選出できる問題がありません。登録済みで問題画像の切り抜き情報がある大問を追加してください。");
+        else if(todaySelected.length<count)todayStatus("候補は"+todayPool.length+"題です。重複させず"+todaySelected.length+"題を選出しました（希望："+count+"題）。");
+        else todayStatus("候補"+todayPool.length+"題から"+todaySelected.length+"題を選出しました。");
+      }catch(error){
+        if(todayActive(request))todayStatus(todaySelected.length?
+          "候補を取得できませんでした。前回の選出結果を保持しています。":"候補を取得できませんでした。もう一度「問題を選ぶ」を押してください。",true);
+      }finally{
+        if(todayActive(request)){todayBusy=false;renderTodayResults();}
+      }
+    }
+    function swapTodayQuestion(index) {
+      if(todayBusy||!todaySelected[index])return;
+      const ids=new Set(todaySelected.map(row=>row.id));
+      const remaining=todaySelected.filter((_,i)=>i!==index);
+      const alternative=pickTodayCandidate(todayPool.filter(row=>!ids.has(row.id)),remaining);
+      if(!alternative){todayStatus("入れ替え可能な別の大問がありません。");return;}
+      todaySelected[index]=alternative;
+      renderTodayResults();
+      todayStatus((index+1)+"題目を入れ替えました。他の問題と順序は維持しています。");
+      todayUI("results").querySelectorAll(".today-swap")[index]?.focus({preventScroll:true});
+    }
+    todayUI("select").addEventListener("click",selectTodayQuestions);
+    todayUI("print").addEventListener("click",()=>{
+      if(todayBusy||!todaySelected.length)return;
+      // 問題検索と共通の印刷画面。検索用の選択や登録ウィザードには触れない。
+      openPrint(todaySelected,todayUI("print"),false);
+    });
 
     searchUI("submit").addEventListener("click", runProblemSearch);
     searchUI("clear").addEventListener("click", () => {
