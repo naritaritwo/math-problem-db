@@ -301,6 +301,21 @@
     #search-pagination { margin-top: 14px; }
     #search-pagination[hidden] { display: none; }
 
+    /* ===== 問題検索：閲覧専用 ===== */
+    #search-list-view[hidden], #search-detail-view[hidden],
+    .search-viewer-pane[hidden] { display:none !important; }
+    .search-viewer-mode[aria-pressed="true"] { background:#176b70; color:white; }
+    #search-viewer-panes { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+    #search-viewer-panes.viewer-both { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .search-viewer-pane { min-width:0; padding:12px; background:#f7fafb; border:1px solid #e0e6e8; border-radius:10px; }
+    .search-viewer-pane h3 { margin-top:0; }
+    .search-viewer-figure { margin:0 auto 16px; max-width:900px; min-width:0; }
+    .search-viewer-figure figcaption { color:#607d8b; font-size:13px; overflow-wrap:anywhere; margin-bottom:5px; }
+    .search-viewer-crop { border:1px solid #ddd; border-radius:8px; background:#fff; position:relative; width:100%; overflow:hidden; box-sizing:border-box; }
+    .search-viewer-error { padding:12px; background:#fff7e9; border-radius:8px; color:#934700; font-size:14px; overflow-wrap:anywhere; }
+    #search-viewer-title, #search-viewer-meta { overflow-wrap:anywhere; }
+    @media(max-width:980px) { #search-viewer-panes.viewer-both { grid-template-columns:1fr; } }
+
     /* ===== ④ 大問情報：画像と分類・タグを並べる ===== */
     .problem-info-ratio-controls {
       display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0;
@@ -545,7 +560,7 @@
         <!-- 問題検索 -->
         <section id="page-search" class="page">
           <h1 class="page-title">問題検索</h1>
-
+          <div id="search-list-view">
           <div class="card">
             <h2>条件検索</h2>
             <p>登録済みの大問が対象です。空欄の条件は指定しません。</p>
@@ -618,6 +633,28 @@
               <button id="search-prev" class="secondary-button" type="button">前のページ</button>
               <span id="search-page-info"></span>
               <button id="search-next" class="secondary-button" type="button">次のページ</button>
+            </div>
+          </div>
+          </div>
+          <div id="search-detail-view" class="card" hidden>
+            <div class="search-actions">
+              <button type="button" id="search-viewer-back" class="secondary-button">← 検索結果へ戻る</button>
+            </div>
+            <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
+            <p id="search-viewer-meta"></p>
+            <div class="search-actions" aria-label="表示する画像">
+              <button type="button" class="secondary-button search-viewer-mode" data-view="problem" aria-pressed="true">問題</button>
+              <button type="button" class="secondary-button search-viewer-mode" data-view="solution" aria-pressed="false">解答・解説</button>
+              <button type="button" class="secondary-button search-viewer-mode" data-view="both" aria-pressed="false">両方</button>
+            </div>
+            <p id="search-viewer-status" role="status" aria-live="polite"></p>
+            <div id="search-viewer-panes">
+              <section id="search-viewer-problem-pane" class="search-viewer-pane">
+                <h3>問題</h3><div id="search-viewer-problem-images"></div>
+              </section>
+              <section id="search-viewer-solution-pane" class="search-viewer-pane" hidden>
+                <h3>解答・解説</h3><div id="search-viewer-solution-images"></div>
+              </section>
             </div>
           </div>
         </section>
@@ -1511,6 +1548,7 @@
       if (navButton) {
         navButton.classList.add("active");
       }
+      if (pageName !== "search" && searchViewerOpen) clearSearchViewer();
       if (pageName === "search") runProblemSearch();
       if (pageName === "home") loadHomeData();
     }
@@ -1661,6 +1699,8 @@
     }
     function resetSearchSession() {
       searchRequest++;
+      clearSearchViewer();
+      searchViewerReturnButton = null;
       clearSearchResults();
       // ログアウト後は結果だけでなく選択肢と選択条件も残さない。
       for (const id of ["university", "field", "middle-category"]) {
@@ -1679,6 +1719,8 @@
     }
 
     async function runProblemSearch() {
+      clearSearchViewer();
+      searchViewerReturnButton = null;
       const criteria = searchCurrentCriteria();
       const yearInput = searchUI("year");
       const request = ++searchRequest;
@@ -1840,8 +1882,220 @@
           badge.textContent = "要整備";
           card.appendChild(badge);
         }
+        const viewButton = document.createElement("button");
+        viewButton.type = "button";
+        viewButton.className = "primary-button";
+        viewButton.style.marginTop = "8px";
+        viewButton.textContent = "問題を見る";
+        viewButton.addEventListener("click", () => openSearchViewer(result.id, viewButton));
+        card.appendChild(viewButton);
         area.appendChild(card);
       }
+    }
+
+    /* ===== 問題検索：読み取り専用の大問画像閲覧 ===== */
+    let searchViewerRequest = 0;
+    let searchViewerOpen = false;
+    let searchViewerScroll = 0;
+    let searchViewerReturnButton = null;
+
+    function setSearchViewerMode(mode) {
+      if (!["problem","solution","both"].includes(mode)) return;
+      for (const button of document.querySelectorAll(".search-viewer-mode")) {
+        button.setAttribute("aria-pressed", String(button.dataset.view === mode));
+      }
+      searchUI("viewer-problem-pane").hidden = mode === "solution";
+      searchUI("viewer-solution-pane").hidden = mode === "problem";
+      searchUI("viewer-panes").classList.toggle("viewer-both", mode === "both");
+    }
+    function clearSearchViewer() {
+      searchViewerRequest++;
+      searchViewerOpen = false;
+      searchUI("detail-view").hidden = true;
+      searchUI("list-view").hidden = false;
+      searchUI("viewer-title").textContent = "";
+      searchUI("viewer-meta").textContent = "";
+      searchUI("viewer-status").textContent = "";
+      searchUI("viewer-problem-images").replaceChildren();
+      searchUI("viewer-solution-images").replaceChildren();
+      setSearchViewerMode("problem");
+    }
+    function backFromSearchViewer() {
+      clearSearchViewer();
+      const button = searchViewerReturnButton;
+      searchViewerReturnButton = null;
+      if (button?.isConnected) button.focus({preventScroll:true});
+      window.scrollTo(0, searchViewerScroll);
+    }
+
+    function viewerCropGeometry(region) {
+      const values = [region.crop_x, region.crop_y, region.crop_width, region.crop_height];
+      if (values.some(value => value == null || value === "")) return null;
+      const [x,y,w,h] = values.map(Number);
+      if (![x,y,w,h].every(Number.isFinite) || x < 0 || y < 0 ||
+          w <= 0 || h <= 0 || x+w > 1.000001 || y+h > 1.000001) return null;
+      return {x,y,w,h};
+    }
+    function viewerImageSupported(file) {
+      const mime = String(file.mime_type || "").toLowerCase();
+      const name = String(file.original_filename || file.storage_path || "");
+      return !/\.pdf$/i.test(name) && (mime.startsWith("image/") ||
+        (!mime && /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?|svg)$/i.test(name)));
+    }
+    function viewerErrorMessage(text) {
+      const p = document.createElement("p");
+      p.className = "search-viewer-error";
+      p.textContent = text;
+      return p;
+    }
+
+    // 元画像と保存された正規化座標から切り抜きの表示を組み立てる。
+    // ④と同じ比率計算だが、登録画面の編集状態・DB更新処理は利用しない。
+    function makeViewerRegion(region, file, signed, number) {
+      const figure = document.createElement("figure");
+      figure.className = "search-viewer-figure";
+      figure.dataset.regionId = region.id;
+      const caption = document.createElement("figcaption");
+      caption.textContent = "画像 " + number + " ｜ " + (file.original_filename || "名称未設定");
+      figure.appendChild(caption);
+      const geometry = viewerCropGeometry(region);
+      if (!geometry) {
+        figure.appendChild(viewerErrorMessage("切り抜き範囲が不正なため表示できません。"));
+        return figure;
+      }
+      if (!viewerImageSupported(file)) {
+        figure.appendChild(viewerErrorMessage("この資料形式は画像表示に対応していません。"));
+        return figure;
+      }
+      if (!signed) {
+        figure.appendChild(viewerErrorMessage("画像の表示情報を取得できませんでした。"));
+        return figure;
+      }
+      const crop = document.createElement("div");
+      crop.className = "search-viewer-crop";
+      crop.style.aspectRatio = "4 / 3";
+      const img = document.createElement("img");
+      img.alt = file.original_filename || "問題画像";
+      img.style.position = "absolute";
+      img.style.top = "0";
+      img.style.left = "0";
+      img.style.display = "block";
+      img.style.width = (100 / geometry.w) + "%";
+      img.style.maxWidth = "none";
+      img.style.height = "auto";
+      img.style.transform = "translate(" + (-geometry.x * 100) + "%, " + (-geometry.y * 100) + "%)";
+      img.style.transformOrigin = "top left";
+      img.addEventListener("load", () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          crop.style.aspectRatio = (img.naturalWidth * geometry.w) + " / " + (img.naturalHeight * geometry.h);
+        }
+      });
+      img.addEventListener("error", () => {
+        crop.style.aspectRatio = "auto";
+        crop.replaceChildren(viewerErrorMessage("画像を読み込めませんでした。"));
+      });
+      crop.appendChild(img);
+      figure.appendChild(crop);
+      img.src = signed;
+      return figure;
+    }
+
+    async function openSearchViewer(problemId, returnButton) {
+      const result = searchMatches.find(row => row.id === problemId);
+      if (!result) return;
+      clearSearchViewer();
+      const request = ++searchViewerRequest;
+      searchViewerOpen = true;
+      searchViewerScroll = window.scrollY || 0;
+      searchViewerReturnButton = returnButton;
+      searchUI("list-view").hidden = true;
+      searchUI("detail-view").hidden = false;
+      searchUI("viewer-title").textContent = [searchDataText(result.set.set_code),
+        result.problem.original_label || ("第" + result.problem.order_no + "問")].join(" ｜ ");
+      searchUI("viewer-meta").textContent = [
+        searchDataText(result.set.year, "年度"), searchDataText(result.set.source_type), result.university,
+        "主分野：" + result.primary, "難易度：" + searchDataText(result.problem.difficulty_level)
+      ].filter(Boolean).join(" ｜ ");
+      searchUI("viewer-status").textContent = "画像を読み込んでいます...";
+      setSearchViewerMode("problem");
+      window.scrollTo(0, 0);
+      const active = () => request === searchViewerRequest && searchViewerOpen;
+      try {
+        // 一覧表示後に下書きへ戻った・削除された大問は表示しない。
+        const {data:problem,error:problemError} = await client.from("math_problems")
+          .select("id, problem_set_id").eq("id",problemId).is("deleted_at",null).maybeSingle();
+        if (!active()) return;
+        if (problemError) throw new Error("大問取得エラー");
+        if (!problem || problem.problem_set_id !== result.set.id) {
+          searchUI("viewer-status").textContent = "この大問は閲覧できなくなりました。検索結果へ戻って再検索してください。";
+          return;
+        }
+        const {data:set,error:setError} = await client.from("math_problem_sets")
+          .select("id").eq("id",problem.problem_set_id).eq("status","registered").is("deleted_at",null).maybeSingle();
+        if (!active()) return;
+        if (setError) throw new Error("問題セット取得エラー");
+        if (!set) {
+          searchUI("viewer-status").textContent = "この大問は閲覧できなくなりました。検索結果へ戻って再検索してください。";
+          return;
+        }
+
+        const regions = await searchReadRows("math_problem_regions",
+          "id, source_file_id, page_number, crop_x, crop_y, crop_width, crop_height, display_order",
+          ["display_order","id"], query=>query.eq("problem_id",problemId));
+        if (!active()) return;
+        const files = await searchReadByIds("math_source_files",
+          "id, problem_set_id, file_role, original_filename, storage_path, mime_type",
+          ["id"], "id", regions.map(region=>region.source_file_id),
+          query=>query.eq("problem_set_id",problem.problem_set_id));
+        if (!active()) return;
+        const fileMap = new Map(files.map(file=>[file.id,file]));
+
+        // ひとつのファイル内の複数範囲でも署名URLは1回だけ取得。
+        const needed = new Set(regions.filter(region=>viewerCropGeometry(region))
+          .map(region=>fileMap.get(region.source_file_id))
+          .filter(file=>file && ["problem","solution"].includes(file.file_role) && viewerImageSupported(file) && file.storage_path)
+          .map(file=>file.id));
+        const signedFiles = new Map(await Promise.all([...needed].map(async id=>{
+          try {
+            const {data,error} = await client.storage.from("math-assets").createSignedUrl(fileMap.get(id).storage_path,3600);
+            return [id, !error && typeof data?.signedUrl === "string" ? data.signedUrl : null];
+          } catch (_) { return [id,null]; }
+        })));
+        if (!active()) return;
+
+        const groups = {problem:[], solution:[]};
+        let missing = 0;
+        // 元の範囲のdisplay_orderで追加する。A→B→Aの順でもファイル単位にまとめ直さない。
+        for (const region of regions) {
+          const file = fileMap.get(region.source_file_id);
+          if (!file || !["problem","solution"].includes(file.file_role)) {missing++; continue;}
+          groups[file.file_role].push({region,file});
+        }
+        for (const role of ["problem","solution"]) {
+          const area = searchUI("viewer-"+role+"-images");
+          area.replaceChildren();
+          if (!groups[role].length) {
+            const label = role === "problem" ? "問題" : "解答・解説";
+            area.textContent = missing ? label + "の範囲を確認できませんでした。" : label + "の切り抜き範囲は未登録です。";
+          } else {
+            groups[role].forEach(({region,file},index) =>
+              area.appendChild(makeViewerRegion(region,file,signedFiles.get(file.id),index+1)));
+          }
+        }
+        searchUI("viewer-status").textContent = missing
+          ? "一部の元資料情報が取得できないため、表示できない範囲があります。"
+          : "";
+      } catch (error) {
+        if (!active()) return;
+        searchUI("viewer-status").textContent = "大問の画像情報を取得できませんでした。検索結果へ戻って再度開いてください。";
+        searchUI("viewer-problem-images").replaceChildren();
+        searchUI("viewer-solution-images").replaceChildren();
+      }
+    }
+
+    searchUI("viewer-back").addEventListener("click", backFromSearchViewer);
+    for (const button of document.querySelectorAll(".search-viewer-mode")) {
+      button.addEventListener("click", () => setSearchViewerMode(button.dataset.view));
     }
 
     searchUI("submit").addEventListener("click", runProblemSearch);
