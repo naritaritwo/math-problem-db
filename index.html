@@ -246,6 +246,50 @@
       font-size: 14px;
     }
 
+    /* ===== 問題検索 ===== */
+    .search-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+    }
+    .search-grid label { min-width: 0; font-weight: 600; }
+    .search-grid select, .search-grid input {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 6px;
+      padding: 9px;
+      border: 1px solid #cfd8dc;
+      border-radius: 8px;
+      background: white;
+      font: inherit;
+      font-weight: 400;
+    }
+    .search-subheading { margin-bottom: 8px; font-size: 15px; }
+    .search-tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      max-height: 200px;
+      overflow-y: auto;
+      padding: 10px;
+      border: 1px solid #e0e6e8;
+      border-radius: 8px;
+    }
+    .search-tag-list label { overflow-wrap: anywhere; }
+    .search-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .search-result {
+      padding: 14px 0;
+      border-bottom: 1px solid #e0e6e8;
+      overflow-wrap: anywhere;
+    }
+    .search-result:last-child { border-bottom: 0; }
+    .search-result h3 { margin: 0 0 8px; font-size: 17px; }
+    .search-result p { margin: 5px 0; font-size: 14px; }
+    .search-review-badge { color: #9b3400; font-weight: 600; }
+    #search-pagination { margin-top: 14px; }
+    #search-pagination[hidden] { display: none; }
+
     /* ===== スマホ ===== */
 
     @media (max-width: 760px) {
@@ -435,11 +479,78 @@
           <h1 class="page-title">問題検索</h1>
 
           <div class="card">
-            <h2>検索</h2>
+            <h2>条件検索</h2>
+            <p>登録済みの大問が対象です。空欄の条件は指定しません。</p>
+            <div class="search-grid">
+              <label>出典種別
+                <select id="search-source">
+                  <option value="">すべて</option>
+                  <option value="大学入試">大学入試</option>
+                  <option value="共通テスト">共通テスト</option>
+                  <option value="模擬試験">模擬試験</option>
+                  <option value="大学別模試">大学別模試</option>
+                  <option value="その他">その他</option>
+                </select>
+              </label>
+              <label>年度
+                <input id="search-year" type="number" min="1900" max="2200" placeholder="例：2027">
+              </label>
+              <label>大学
+                <select id="search-university"><option value="">すべて</option></select>
+              </label>
+              <label>分野
+                <select id="search-field"><option value="">すべて</option></select>
+              </label>
+              <label>分野の対象
+                <select id="search-field-scope">
+                  <option value="primary">主分野のみ</option>
+                  <option value="inclusive">主分野＋関連分野</option>
+                </select>
+              </label>
+              <label>中分類
+                <select id="search-middle-category"><option value="">すべて</option></select>
+              </label>
+              <label>難易度
+                <select id="search-difficulty">
+                  <option value="">すべて</option>
+                  <option value="1">1 教科書基本</option><option value="2">2 教科書標準</option>
+                  <option value="3">3 教科書発展</option><option value="4">4 教科書＋α</option>
+                  <option value="5">5 入試基本</option><option value="6">6 入試標準</option>
+                  <option value="7">7 入試発展</option><option value="unset">未設定</option>
+                </select>
+              </label>
+              <label>タグの一致条件
+                <select id="search-tag-mode">
+                  <option value="AND">すべて一致（AND）</option>
+                  <option value="OR">いずれか一致（OR）</option>
+                </select>
+              </label>
+            </div>
+            <details id="search-tag-details" style="margin-top:16px;">
+              <summary>タグで絞り込み <span id="search-tag-count">（0件選択）</span></summary>
+              <h3 class="search-subheading">内容タグ</h3>
+              <div id="search-content-tags" class="search-tag-list">読み込み前</div>
+              <h3 class="search-subheading">解法タグ</h3>
+              <div id="search-method-tags" class="search-tag-list">読み込み前</div>
+            </details>
             <p>
-              条件検索・キーワード検索・類題検索を
-              ここに実装していきます。
+              <label><input id="search-review-only" type="checkbox"> 要整備のみ</label><br>
+              <small>要確認フラグ、または主分野・中分類・難易度・配点・基準解答時間の未設定がある大問。</small>
             </p>
+            <div class="search-actions">
+              <button id="search-submit" class="primary-button" type="button">検索</button>
+              <button id="search-clear" class="secondary-button" type="button">条件をクリア</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>検索結果</h2>
+            <p id="search-status" role="status" aria-live="polite">検索条件を指定してください。</p>
+            <div id="search-results"></div>
+            <div id="search-pagination" class="search-actions" hidden>
+              <button id="search-prev" class="secondary-button" type="button">前のページ</button>
+              <span id="search-page-info"></span>
+              <button id="search-next" class="secondary-button" type="button">次のページ</button>
+            </div>
           </div>
         </section>
 
@@ -1314,6 +1425,7 @@
       if (navButton) {
         navButton.classList.add("active");
       }
+      if (pageName === "search") runProblemSearch();
     }
 
 
@@ -1337,6 +1449,328 @@
         });
 
       });
+    /* ===== 問題検索：登録済み大問の条件検索（読み取り専用） ===== */
+
+    const searchUI = id => document.getElementById("search-" + id);
+    const SEARCH_DB_PAGE = 200;
+    const SEARCH_DISPLAY_PAGE = 30;
+    let searchRequest = 0;
+    let searchMatches = [];
+    let searchPage = 0;
+
+    // APIの既定取得上限を超えても切り捨てない。順序を固定してページ取得する。
+    async function searchReadRows(table, columns, orders, configure = query => query) {
+      const result = [];
+      let offset = 0;
+      let total = null;
+      while (true) {
+        let query = configure(client.from(table).select(columns, offset === 0 ? {count:"exact"} : {}));
+        for (const column of orders) query = query.order(column, {ascending:true});
+        const { data, error, count } = await query.range(offset, offset + SEARCH_DB_PAGE - 1);
+        if (error || !Array.isArray(data)) throw new Error("検索データの取得に失敗しました。");
+        if (offset === 0 && Number.isInteger(count)) total = count;
+        result.push(...data);
+        offset += data.length;
+        if (total !== null) {
+          if (offset >= total) break;
+          if (!data.length) throw new Error("検索データを最後まで取得できませんでした。");
+        } else if (data.length < SEARCH_DB_PAGE) break;
+      }
+      return result;
+    }
+
+    // 一度に多数のIDをURLへ詰め込まず、登録済みセット／大問に属する行だけ取得する。
+    async function searchReadByIds(table, columns, orders, key, ids, configure = query => query) {
+      const unique = [...new Set(ids)];
+      const rows = [];
+      for (let i = 0; i < unique.length; i += 40) {
+        const chunk = unique.slice(i, i + 40);
+        rows.push(...await searchReadRows(table, columns, orders,
+          query => configure(query.in(key, chunk))));
+      }
+      return rows;
+    }
+
+    function searchNameMap(rows) {
+      return new Map(rows.map(row => [row.id, row.name]));
+    }
+    function searchValuesByKey(rows, key, value) {
+      const map = new Map();
+      for (const row of rows) {
+        if (!map.has(row[key])) map.set(row[key], new Set());
+        map.get(row[key]).add(row[value]);
+      }
+      return map;
+    }
+    function searchLabel(map, id) {
+      return id == null || id === "" ? "未設定" : (map.get(id) || "名称未設定");
+    }
+    function searchDataText(value, suffix = "") {
+      return value == null || value === "" ? "未設定" : String(value) + suffix;
+    }
+
+    function searchFillSelect(id, rows) {
+      const select = searchUI(id);
+      const previous = select.value;
+      select.replaceChildren(new Option("すべて", ""));
+      const sorted = [...rows].sort((a,b) => String(a.name).localeCompare(String(b.name), "ja"));
+      for (const row of sorted) select.appendChild(new Option(String(row.name), row.id));
+      // 選択済み条件がマスタから消えた場合は、勝手に条件を広げない。
+      if (previous && !rows.some(row => String(row.id) === previous)) {
+        select.appendChild(new Option("以前の選択（名称未設定）", previous));
+      }
+      select.value = previous;
+    }
+
+    function searchFillTags(id, rows) {
+      const area = searchUI(id);
+      const selected = new Set(Array.from(area.querySelectorAll("input:checked"), input => input.value));
+      area.replaceChildren();
+      const available = [...rows];
+      for (const value of selected) {
+        if (!rows.some(row => String(row.id) === value)) available.push({id:value,name:"以前の選択（名称未設定）"});
+      }
+      available.sort((a,b) => String(a.name).localeCompare(String(b.name), "ja"));
+      for (const row of available) {
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = row.id;
+        checkbox.checked = selected.has(String(row.id));
+        label.append(checkbox, document.createTextNode(" " + row.name));
+        area.appendChild(label);
+      }
+      if (!available.length) area.textContent = "登録されているタグはありません。";
+    }
+    function searchUpdateTagCount() {
+      const count = document.querySelectorAll("#search-content-tags input:checked, #search-method-tags input:checked").length;
+      searchUI("tag-count").textContent = "（" + count + "件選択）";
+    }
+
+    function searchCurrentCriteria() {
+      const value = id => searchUI(id).value;
+      const checked = id => Array.from(searchUI(id).querySelectorAll("input:checked"), input => input.value);
+      return {
+        source: value("source"), year: value("year"),
+        university: value("university"), field: value("field"),
+        fieldScope: value("field-scope"), middle: value("middle-category"),
+        difficulty: value("difficulty"), tagMode: value("tag-mode"),
+        contentTags: checked("content-tags"), methodTags: checked("method-tags"),
+        reviewOnly: searchUI("review-only").checked
+      };
+    }
+
+    function setSearchBusy(busy) {
+      for (const control of document.querySelectorAll("#page-search select, #page-search input, #search-submit, #search-clear")) {
+        control.disabled = busy;
+      }
+    }
+
+    function clearSearchResults() {
+      searchMatches = [];
+      searchPage = 0;
+      searchUI("results").replaceChildren();
+      searchUI("pagination").hidden = true;
+    }
+    function resetSearchSession() {
+      searchRequest++;
+      clearSearchResults();
+      // ログアウト後は結果だけでなく選択肢と選択条件も残さない。
+      for (const id of ["university", "field", "middle-category"]) {
+        searchUI(id).replaceChildren(new Option("すべて", ""));
+      }
+      for (const id of ["content-tags", "method-tags"]) searchUI(id).textContent = "読み込み前";
+      searchUI("source").value = "";
+      searchUI("year").value = "";
+      searchUI("difficulty").value = "";
+      searchUI("field-scope").value = "primary";
+      searchUI("tag-mode").value = "AND";
+      searchUI("review-only").checked = false;
+      searchUpdateTagCount();
+      searchUI("status").textContent = "検索条件を指定してください。";
+      setSearchBusy(false);
+    }
+
+    async function runProblemSearch() {
+      const criteria = searchCurrentCriteria();
+      const yearInput = searchUI("year");
+      const request = ++searchRequest;
+      clearSearchResults();
+      if (yearInput.validity.badInput || !yearInput.checkValidity() ||
+          (criteria.year && !Number.isInteger(Number(criteria.year)))) {
+        searchUI("status").textContent = "年度は1900〜2200の整数で入力してください。";
+        setSearchBusy(false);
+        return;
+      }
+      setSearchBusy(true);
+      searchUI("status").textContent = "登録済みの大問を検索しています...";
+      try {
+        const [universities, fields, middleCategories, contentTags, methodTags, sets] = await Promise.all([
+          searchReadRows("math_universities", "id, name", ["id"]),
+          searchReadRows("math_fields", "id, name", ["id"]),
+          searchReadRows("math_middle_categories", "id, name", ["id"]),
+          searchReadRows("math_content_tags", "id, name", ["id"]),
+          searchReadRows("math_method_tags", "id, name", ["id"]),
+          searchReadRows("math_problem_sets", "id, set_code, year, source_type, needs_review", ["id"], query => {
+            query = query.eq("status", "registered").is("deleted_at", null);
+            if (criteria.source) query = query.eq("source_type", criteria.source);
+            if (criteria.year) query = query.eq("year", Number(criteria.year));
+            return query;
+          })
+        ]);
+        if (request !== searchRequest) return;
+        searchFillSelect("university", universities);
+        searchFillSelect("field", fields);
+        searchFillSelect("middle-category", middleCategories);
+        searchFillTags("content-tags", contentTags);
+        searchFillTags("method-tags", methodTags);
+        searchUpdateTagCount();
+        setSearchBusy(true); // 新しく描画したチェックボックスも検索中は固定する。
+
+        // 大学入試以外に変更されたセットに旧大学情報が残っていても使用しない。
+        const examSets = sets.filter(set => set.source_type === "大学入試");
+        const examDetails = await searchReadByIds("math_university_exam_details",
+          "problem_set_id, university_id", ["problem_set_id"], "problem_set_id", examSets.map(s=>s.id));
+        if (request !== searchRequest) return;
+        const examMap = new Map(examDetails.map(row => [row.problem_set_id, row.university_id]));
+        const selectedSets = criteria.university
+          ? examSets.filter(set => String(examMap.get(set.id)) === criteria.university)
+          : sets;
+        const setMap = new Map(selectedSets.map(set => [set.id,set]));
+        const problems = await searchReadByIds("math_problems",
+          "id, problem_set_id, problem_code, order_no, original_label, primary_field_id, middle_category_id, difficulty_level, score, baseline_minutes, needs_review",
+          ["id"], "problem_set_id", selectedSets.map(s=>s.id), query=>query.is("deleted_at", null));
+        if (request !== searchRequest) return;
+        const ids = problems.map(problem=>problem.id);
+        const [relatedRows, contentRows, methodRows] = await Promise.all([
+          searchReadByIds("math_problem_related_fields", "problem_id, field_id",
+            ["problem_id","field_id"], "problem_id", ids),
+          searchReadByIds("math_problem_content_tags", "problem_id, content_tag_id",
+            ["problem_id","content_tag_id"], "problem_id", ids),
+          searchReadByIds("math_problem_method_tags", "problem_id, method_tag_id",
+            ["problem_id","method_tag_id"], "problem_id", ids)
+        ]);
+        if (request !== searchRequest) return;
+        const relatedMap = searchValuesByKey(relatedRows, "problem_id", "field_id");
+        const contentMap = searchValuesByKey(contentRows, "problem_id", "content_tag_id");
+        const methodMap = searchValuesByKey(methodRows, "problem_id", "method_tag_id");
+        const names = {
+          universities:searchNameMap(universities), fields:searchNameMap(fields),
+          middle:searchNameMap(middleCategories), content:searchNameMap(contentTags), method:searchNameMap(methodTags)
+        };
+
+        const results = new Map();
+        for (const problem of problems) {
+          const set = setMap.get(problem.problem_set_id);
+          if (!set) continue;
+          const related = Array.from(relatedMap.get(problem.id) || []);
+          const content = Array.from(contentMap.get(problem.id) || []);
+          const method = Array.from(methodMap.get(problem.id) || []);
+          const hasRelated = related.some(id => String(id) === criteria.field);
+          if (criteria.field && String(problem.primary_field_id) !== criteria.field &&
+              !(criteria.fieldScope === "inclusive" && hasRelated)) continue;
+          if (criteria.middle && String(problem.middle_category_id) !== criteria.middle) continue;
+          if (criteria.difficulty === "unset" && problem.difficulty_level != null) continue;
+          if (criteria.difficulty && criteria.difficulty !== "unset" &&
+              String(problem.difficulty_level) !== criteria.difficulty) continue;
+          const tagMatches = [
+            ...criteria.contentTags.map(id=>content.some(tag=>String(tag)===id)),
+            ...criteria.methodTags.map(id=>method.some(tag=>String(tag)===id))
+          ];
+          if (tagMatches.length && !(criteria.tagMode === "OR" ? tagMatches.some(Boolean) : tagMatches.every(Boolean))) continue;
+          const requiresReview = Boolean(set.needs_review || problem.needs_review ||
+            !problem.primary_field_id || !problem.middle_category_id || problem.difficulty_level == null ||
+            problem.score == null || problem.baseline_minutes == null);
+          if (criteria.reviewOnly && !requiresReview) continue;
+          const universityId = set.source_type === "大学入試" ? examMap.get(set.id) : null;
+          results.set(problem.id, {
+            id:problem.id, problem, set, requiresReview,
+            university: set.source_type === "大学入試" ? searchLabel(names.universities, universityId) : "",
+            primary:searchLabel(names.fields,problem.primary_field_id),
+            middle:searchLabel(names.middle,problem.middle_category_id),
+            related:related.map(id=>searchLabel(names.fields,id)),
+            content:content.map(id=>searchLabel(names.content,id)),
+            method:method.map(id=>searchLabel(names.method,id))
+          });
+        }
+        searchMatches = [...results.values()].sort((a,b) =>
+          (Number(b.set.year)||0) - (Number(a.set.year)||0) ||
+          String(a.set.set_code||"").localeCompare(String(b.set.set_code||""),"ja",{numeric:true}) ||
+          (Number(a.problem.order_no)||0) - (Number(b.problem.order_no)||0) ||
+          String(a.id).localeCompare(String(b.id)));
+        searchPage = 0;
+        renderSearchPage();
+      } catch (error) {
+        if (request !== searchRequest) return;
+        clearSearchResults();
+        searchUI("status").textContent = "検索に失敗しました。もう一度「検索」を押してください。";
+      } finally {
+        if (request === searchRequest) setSearchBusy(false);
+      }
+    }
+
+    function renderSearchPage() {
+      const area = searchUI("results");
+      area.replaceChildren();
+      const total = searchMatches.length;
+      const pageCount = Math.max(1, Math.ceil(total / SEARCH_DISPLAY_PAGE));
+      searchPage = Math.max(0, Math.min(searchPage, pageCount - 1));
+      const start = searchPage * SEARCH_DISPLAY_PAGE;
+      const end = Math.min(start + SEARCH_DISPLAY_PAGE, total);
+      searchUI("status").textContent = total
+        ? total + "題（" + (start + 1) + "〜" + end + "題を表示）"
+        : "条件に一致する登録済みの大問はありません。";
+      searchUI("pagination").hidden = pageCount <= 1;
+      searchUI("page-info").textContent = (searchPage + 1) + " / " + pageCount;
+      searchUI("prev").disabled = searchPage === 0;
+      searchUI("next").disabled = searchPage + 1 >= pageCount;
+      for (const result of searchMatches.slice(start, end)) {
+        const { problem, set } = result;
+        const card = document.createElement("article");
+        card.className = "search-result";
+        card.dataset.problemId = result.id;
+        const heading = document.createElement("h3");
+        heading.textContent = [searchDataText(set.set_code), problem.original_label || ("第" + problem.order_no + "問")].join(" ｜ ");
+        card.appendChild(heading);
+        const lines = [
+          [searchDataText(set.year, "年度"), searchDataText(set.source_type), result.university].filter(Boolean).join(" ｜ "),
+          "問題番号：" + searchDataText(problem.problem_code),
+          "主分野：" + result.primary + " ／ 中分類：" + result.middle,
+          "関連分野：" + (result.related.join("、") || "未設定"),
+          "難易度：" + searchDataText(problem.difficulty_level) + " ／ 配点：" + searchDataText(problem.score, "点") +
+            " ／ 基準解答時間：" + searchDataText(problem.baseline_minutes, "分"),
+          "内容タグ：" + (result.content.join("、") || "未設定"),
+          "解法タグ：" + (result.method.join("、") || "未設定")
+        ];
+        for (const line of lines) {
+          const p = document.createElement("p");
+          p.textContent = line;
+          card.appendChild(p);
+        }
+        if (result.requiresReview) {
+          const badge = document.createElement("p");
+          badge.className = "search-review-badge";
+          badge.textContent = "要整備";
+          card.appendChild(badge);
+        }
+        area.appendChild(card);
+      }
+    }
+
+    searchUI("submit").addEventListener("click", runProblemSearch);
+    searchUI("clear").addEventListener("click", () => {
+      for (const id of ["source","year","university","field","middle-category","difficulty"]) searchUI(id).value = "";
+      searchUI("field-scope").value = "primary";
+      searchUI("tag-mode").value = "AND";
+      searchUI("review-only").checked = false;
+      document.querySelectorAll("#search-content-tags input, #search-method-tags input").forEach(input => {input.checked = false;});
+      searchUpdateTagCount();
+      runProblemSearch();
+    });
+    for (const id of ["content-tags","method-tags"]) searchUI(id).addEventListener("change", searchUpdateTagCount);
+    searchUI("prev").addEventListener("click", () => {searchPage--; renderSearchPage();});
+    searchUI("next").addEventListener("click", () => {searchPage++; renderSearchPage();});
+
 /* ===== 大学マスタ読込 ===== */
 
 async function loadUniversities() {
@@ -5927,6 +6361,7 @@ showRegistrationStep(2);
 
         loginScreen.style.display = "flex";
         app.style.display = "none";
+        resetSearchSession();
       }
     }
 
