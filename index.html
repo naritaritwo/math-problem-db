@@ -301,6 +301,63 @@
     #search-pagination { margin-top: 14px; }
     #search-pagination[hidden] { display: none; }
 
+    /* ===== ④ 大問情報：画像と分類・タグを並べる ===== */
+    .problem-info-ratio-controls {
+      display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0;
+    }
+    .problem-info-ratio-controls input[type="range"] { width:130px; accent-color:#176b70; }
+    #problem-info-ratio-output { color:#176b70; font-weight:700; white-space:nowrap; }
+    .problem-info-ratio-button, .problem-info-view-button {
+      padding:6px 10px; font-size:13px;
+    }
+    .problem-info-ratio-button[aria-pressed="true"], .problem-info-view-button[aria-pressed="true"] {
+      color:#fff; background:#176b70;
+    }
+    #problem-info-layout {
+      --problem-info-left:60fr; --problem-info-right:40fr;
+      display:grid; grid-template-columns:minmax(0,var(--problem-info-left)) minmax(260px,var(--problem-info-right));
+      gap:12px; align-items:start;
+    }
+    .problem-info-pane {
+      display:flex; flex-direction:column; min-width:0;
+      height:clamp(400px, calc(100vh - 290px), 760px);
+      border:1px solid #e0e6e8; border-radius:10px; background:white;
+    }
+    .problem-info-pane-heading {
+      display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+      padding:10px 12px; border-bottom:1px solid #e0e6e8;
+      background:#f7fafb; border-radius:10px 10px 0 0; font-weight:600;
+    }
+    .problem-info-view-controls { display:flex; gap:5px; flex-wrap:wrap; }
+    .problem-info-scroll { min-height:0; flex:1; overflow:auto; padding:12px; }
+    #problem-info-image-preview { min-width:0; }
+    .problem-info-crop[hidden] { display:none !important; }
+    #problem-info-image-mode-status { color:#607d8b; font-size:13px; margin:5px 0; }
+    #problem-info-image-mode-status:empty { display:none; }
+    #problem-info-editor h3 { margin-top:0; }
+    .problem-info-meta {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;
+    }
+    .problem-info-meta > div { min-width:0; margin-top:0 !important; }
+    .problem-info-meta label { display:block; font-weight:600; font-size:13px; margin-bottom:3px; }
+    .problem-info-meta select, .problem-info-meta input { width:100%; min-width:0; box-sizing:border-box; }
+    #problem-content-tags, #problem-related-fields, #problem-method-tags {
+      display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px 10px;
+    }
+    #problem-content-tags label, #problem-related-fields label, #problem-method-tags label {
+      max-width:100%; overflow-wrap:anywhere;
+    }
+    #new-content-tag-name, #new-method-tag-name { max-width:100%; box-sizing:border-box; }
+    @media (max-width:1100px) and (min-width:981px) {
+      .problem-info-meta { grid-template-columns:1fr; }
+    }
+    @media (max-width:980px) {
+      #problem-info-layout { grid-template-columns:1fr; }
+      .problem-info-ratio-controls { display:none; }
+      .problem-info-pane { height:auto; min-height:0; }
+      .problem-info-scroll { overflow:visible; }
+    }
+
     /* ===== スマホ ===== */
 
     @media (max-width: 760px) {
@@ -1285,19 +1342,37 @@
     <div id="problem-info-list">
     </div>
 
-<div
-  id="problem-info-image-preview"
-  style="margin-top:20px; margin-bottom:24px;"
->
+<div class="problem-info-ratio-controls" aria-label="画像と情報欄の分割比率">
+  <strong>左：右</strong>
+  <button type="button" class="secondary-button problem-info-ratio-button" data-ratio="50" aria-pressed="false">50：50</button>
+  <button type="button" class="secondary-button problem-info-ratio-button" data-ratio="55" aria-pressed="false">55：45</button>
+  <button type="button" class="secondary-button problem-info-ratio-button" data-ratio="60" aria-pressed="true">60：40</button>
+  <button type="button" class="secondary-button problem-info-ratio-button" data-ratio="65" aria-pressed="false">65：35</button>
+  <label for="problem-info-ratio">微調整</label>
+  <input id="problem-info-ratio" type="range" min="45" max="70" step="1" value="60">
+  <output id="problem-info-ratio-output" for="problem-info-ratio">60：40</output>
 </div>
-    
-<div
-  id="problem-info-editor"
-  style="margin-top:24px;"
->
-  <p>
-    大問を選択すると、ここに情報入力欄を表示します。
-  </p>
+<div id="problem-info-layout">
+  <section class="problem-info-pane" aria-label="問題・解答画像">
+    <div class="problem-info-pane-heading">
+      <span>画像表示</span>
+      <div class="problem-info-view-controls">
+        <button type="button" class="secondary-button problem-info-view-button" data-view="problem" aria-pressed="true">問題</button>
+        <button type="button" class="secondary-button problem-info-view-button" data-view="solution" aria-pressed="false">解答</button>
+        <button type="button" class="secondary-button problem-info-view-button" data-view="both" aria-pressed="false">両方</button>
+      </div>
+    </div>
+    <div id="problem-info-image-scroll" class="problem-info-scroll">
+      <p id="problem-info-image-mode-status" role="status"></p>
+      <div id="problem-info-image-preview"></div>
+    </div>
+  </section>
+  <section class="problem-info-pane" aria-label="分類・タグの編集">
+    <div class="problem-info-pane-heading">分類・タグ</div>
+    <div id="problem-info-editor" class="problem-info-scroll">
+      <p>大問を選択すると、ここに情報入力欄を表示します。</p>
+    </div>
+  </section>
 </div>
     
   </div>
@@ -2655,6 +2730,9 @@ saveDepartmentButton.addEventListener(
       document.getElementById("save-problem-region-button").disabled = true;
       document.getElementById("problem-info-list").replaceChildren();
       document.getElementById("problem-info-image-preview").replaceChildren();
+      setProblemInfoImageMode("problem");
+      document.getElementById("problem-info-image-mode-status").textContent = "";
+      document.getElementById("problem-info-editor").scrollTop = 0;
       document.getElementById("problem-info-editor").textContent =
         "大問を選択すると、ここに情報入力欄を表示します。";
       document.getElementById("register-step-5-summary").textContent = "登録内容を読み込んでいます...";
@@ -3515,6 +3593,74 @@ await loadProblemSplitFiles();
 list.appendChild(deleteButton);
 });
 }
+/* ===== ④ 大問情報：表示レイアウト（端末内の設定のみ） ===== */
+
+const problemInfoRatioKey = "math-db-step4-image-ratio";
+let problemInfoImageMode = "problem";
+
+function setProblemInfoRatio(value, save = false) {
+  const numeric = Number(value);
+  const ratio = Number.isFinite(numeric) ? Math.max(45, Math.min(70, Math.round(numeric))) : 60;
+  const layout = document.getElementById("problem-info-layout");
+  layout.style.setProperty("--problem-info-left", ratio + "fr");
+  layout.style.setProperty("--problem-info-right", (100 - ratio) + "fr");
+  document.getElementById("problem-info-ratio").value = ratio;
+  document.getElementById("problem-info-ratio-output").textContent = ratio + "：" + (100 - ratio);
+  for (const button of document.querySelectorAll(".problem-info-ratio-button")) {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.ratio) === ratio));
+  }
+  if (save) {
+    try { localStorage.setItem(problemInfoRatioKey, String(ratio)); } catch (_) {}
+  }
+}
+
+function refreshProblemInfoImageView() {
+  const preview = document.getElementById("problem-info-image-preview");
+  const status = document.getElementById("problem-info-image-mode-status");
+  const crops = Array.from(preview.querySelectorAll(".problem-info-crop"));
+  let visible = 0;
+  for (const crop of crops) {
+    crop.hidden = problemInfoImageMode !== "both" && crop.dataset.fileRole !== problemInfoImageMode;
+    if (!crop.hidden) visible++;
+  }
+  if (crops.length && !visible) {
+    status.textContent = problemInfoImageMode === "solution"
+      ? "この大問の解答・解説画像は表示できません（未登録、または取得失敗）。"
+      : "この大問の問題画像は表示できません（未登録、または取得失敗）。";
+  } else if (!crops.length && !preview.textContent.trim()) {
+    status.textContent = "表示できる画像がありません（未登録、または取得失敗）。";
+  } else {
+    status.textContent = "";
+  }
+}
+
+function setProblemInfoImageMode(mode) {
+  if (!["problem","solution","both"].includes(mode)) return;
+  problemInfoImageMode = mode;
+  for (const button of document.querySelectorAll(".problem-info-view-button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === mode));
+  }
+  refreshProblemInfoImageView();
+  document.getElementById("problem-info-image-scroll").scrollTop = 0;
+}
+
+let savedProblemInfoRatio = 60;
+try {
+  const storedRatio = localStorage.getItem(problemInfoRatioKey);
+  if (storedRatio !== null && /^\d+$/.test(storedRatio) && Number(storedRatio) >= 45 && Number(storedRatio) <= 70) {
+    savedProblemInfoRatio = Number(storedRatio);
+  }
+} catch (_) {}
+setProblemInfoRatio(savedProblemInfoRatio);
+for (const button of document.querySelectorAll(".problem-info-ratio-button")) {
+  button.addEventListener("click", () => setProblemInfoRatio(button.dataset.ratio, true));
+}
+document.getElementById("problem-info-ratio").addEventListener("input", event => setProblemInfoRatio(event.target.value, true));
+for (const button of document.querySelectorAll(".problem-info-view-button")) {
+  button.addEventListener("click", () => setProblemInfoImageMode(button.dataset.view));
+}
+
+
 /* ===== 問題登録：STEP 4 大問情報一覧 ===== */
 
 async function loadProblemInfoList() {
@@ -3529,6 +3675,9 @@ async function loadProblemInfoList() {
 
 　const imagePreview =
   document.getElementById("problem-info-image-preview");
+  imagePreview.replaceChildren();
+  document.getElementById("problem-info-image-mode-status").textContent = "画像を読み込んでいます...";
+  document.getElementById("problem-info-image-scroll").scrollTop = 0;
   
   list.innerHTML =
     "<p>大問を読み込んでいます...</p>";
@@ -3572,6 +3721,8 @@ async function loadProblemInfoList() {
 
     list.innerHTML =
       "<p>大問を読み込めませんでした。</p>";
+    document.getElementById("problem-info-image-mode-status").textContent = "大問を読み込めませんでした。";
+    document.getElementById("problem-info-editor").textContent = "大問を読み込めませんでした。";
 
     return;
   }
@@ -3579,6 +3730,8 @@ async function loadProblemInfoList() {
   if (!problems || problems.length === 0) {
   list.innerHTML =
     "<p>大問はまだ作成されていません。</p>";
+  document.getElementById("problem-info-image-mode-status").textContent = "大問はまだ作成されていません。";
+  document.getElementById("problem-info-editor").textContent = "大問はまだ作成されていません。";
   return;
 }
 
@@ -3724,57 +3877,60 @@ for (const sourceFile of sourceFiles) {
   );
   
   for (const region of fileRegions) {
-  const cropContainer =
-    document.createElement("div");
-
+  const cropContainer = document.createElement("div");
+  cropContainer.className = "problem-info-crop";
+  cropContainer.dataset.fileRole = sourceFile.file_role || "";
+  cropContainer.hidden = problemInfoImageMode !== "both" &&
+    cropContainer.dataset.fileRole !== problemInfoImageMode;
   cropContainer.style.position = "relative";
   cropContainer.style.width = "100%";
-  cropContainer.style.maxWidth =
-  sourceFile.file_role === "solution"
-    ? "450px"
-    : "900px";
+  cropContainer.style.maxWidth = "900px";
   cropContainer.style.margin = "0 auto 16px";
   cropContainer.style.overflow = "hidden";
   cropContainer.style.border = "1px solid #ddd";
   cropContainer.style.borderRadius = "8px";
   cropContainer.style.background = "#fff";
 
-  const img =
-    document.createElement("img");
-
-  img.src = signedData.signedUrl;
+  const cropX = Number(region.crop_x);
+  const cropY = Number(region.crop_y);
+  const cropWidth = Number(region.crop_width);
+  const cropHeight = Number(region.crop_height);
+  if (![cropX,cropY,cropWidth,cropHeight].every(Number.isFinite) ||
+      cropX < 0 || cropY < 0 || cropWidth <= 0 || cropHeight <= 0 ||
+      cropX + cropWidth > 1.000001 || cropY + cropHeight > 1.000001) {
+    cropContainer.textContent = "この画像の切り抜き範囲を表示できません。";
+    imagePreview.appendChild(cropContainer);
+    continue;
+  }
+  const img = document.createElement("img");
   img.alt = sourceFile.original_filename;
 
+  // 高さを初回の実測pxに固定せず、原画像と保存範囲の比率から決める。
+  // 左右比率や画面幅を変えても同じ範囲を表示する。
+  cropContainer.style.aspectRatio = "4 / 3";
+  img.style.position = "absolute";
+  img.style.top = "0";
+  img.style.left = "0";
   img.style.display = "block";
-  img.style.width =
-    (100 / region.crop_width) + "%";
+  img.style.width = (100 / cropWidth) + "%";
   img.style.maxWidth = "none";
   img.style.height = "auto";
-
-  img.style.transform =
-    "translate(" +
-    (-region.crop_x * 100) + "%, " +
-    (-region.crop_y * 100) + "%)";
-
+  img.style.transform = "translate(" + (-cropX * 100) + "%, " + (-cropY * 100) + "%)";
   img.style.transformOrigin = "top left";
 
   img.addEventListener("load", () => {
-    const displayedFullWidth =
-      cropContainer.clientWidth /
-      region.crop_width;
-
-    const displayedFullHeight =
-      img.naturalHeight *
-      (displayedFullWidth / img.naturalWidth);
-
-    cropContainer.style.height =
-      (displayedFullHeight *
-        region.crop_height) +
-      "px";
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      cropContainer.style.aspectRatio =
+        (img.naturalWidth * cropWidth) + " / " + (img.naturalHeight * cropHeight);
+    }
   });
-
+  img.addEventListener("error", () => {
+    cropContainer.style.aspectRatio = "auto";
+    cropContainer.textContent = "画像を読み込めませんでした。";
+  });
   cropContainer.appendChild(img);
   imagePreview.appendChild(cropContainer);
+  img.src = signedData.signedUrl;
 }
 }
     
@@ -3782,13 +3938,15 @@ for (const sourceFile of sourceFiles) {
 }
   
 }
-  
+  refreshProblemInfoImageView();
+
   const problemLabel =
     selectedProblem.original_label ||
     ("第" + selectedProblem.order_no + "問");
 
 // 以下は固定の入力フォーム。大問名は別の要素で文字列として設定する。
 editor.innerHTML =
+  "<div class='problem-info-meta'>" +
   "<div style='margin-top:16px;'>" +
     "<label for='problem-primary-field'>" +
       "主分野" +
@@ -3850,6 +4008,7 @@ editor.innerHTML =
 "<input id='problem-baseline-minutes' " +
 "type='text' " +
 "placeholder='未設定' />" +
+"</div>" +
 "</div>" +
 
 "<div style='margin-top:20px;'>" +
@@ -4961,6 +5120,7 @@ baselineMinutesInput.addEventListener(
 } else {
   editor.innerHTML =
     "<p>大問を選択してください。</p>";
+  document.getElementById("problem-info-image-mode-status").textContent = "大問を選択してください。";
 }
 }
 　　/* ===== 問題登録：大問追加 ===== */
