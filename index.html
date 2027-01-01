@@ -482,6 +482,39 @@
       body.math-print-active .math-print-paper:last-child { break-after:auto; page-break-after:auto; }
       body.math-print-active:not(.math-print-ready) .math-print-paper { display:none!important; }
     }
+    /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
+    #search-edit-panel[hidden] { display:none!important; }
+    #search-viewer-layout.editing {
+      --search-edit-left:60fr; --search-edit-right:40fr;
+      display:grid; grid-template-columns:minmax(0,var(--search-edit-left)) minmax(265px,var(--search-edit-right)); gap:12px; align-items:start;
+    }
+    #search-viewer-layout.editing #search-viewer-image-area,
+    #search-edit-panel { min-width:0; max-height:clamp(400px,calc(100vh - 250px),800px); overflow:auto; }
+    #search-viewer-layout.editing #search-viewer-panes.viewer-both { grid-template-columns:1fr; }
+    #search-edit-panel { border:1px solid #e0e6e8; border-radius:10px; background:white; padding:12px; }
+    #search-edit-panel h3 { margin:0 0 10px; }
+    #search-edit-fields { border:0; padding:0; margin:0; min-width:0; }
+    #search-edit-fields label { display:block; overflow-wrap:anywhere; }
+    .search-edit-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:10px 0; }
+    .search-edit-meta label { font-size:13px; font-weight:600; }
+    .search-edit-meta input, .search-edit-meta select { width:100%; min-width:0; }
+    .search-edit-tag-group { margin:14px 0; }
+    .search-edit-tag-group input[type=search] { width:100%; padding:7px; margin:5px 0; }
+    .search-edit-tags { display:flex; flex-wrap:wrap; gap:7px 10px; max-height:170px; overflow:auto; padding:8px; border:1px solid #e0e6e8; border-radius:8px; }
+    .search-edit-tags label[hidden] { display:none!important; }
+    .search-edit-tags label { max-width:100%; font-size:13px; }
+    .search-edit-tags input { margin-right:5px; accent-color:#176b70; }
+    #search-edit-status { font-size:13px; color:#455a64; white-space:pre-line; overflow-wrap:anywhere; }
+    #search-edit-status.error { color:#9b3400; font-weight:600; }
+    #search-edit-panel button:disabled { opacity:.45; cursor:not-allowed; }
+    #search-edit-ratio-wrap { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:8px 0; font-size:12px; }
+    #search-edit-ratio { width:100px; accent-color:#176b70; }
+    @media (max-width:1100px) and (min-width:981px) {.search-edit-meta {grid-template-columns:1fr;}}
+    @media (max-width:980px) {
+      #search-viewer-layout.editing {grid-template-columns:1fr;}
+      #search-viewer-layout.editing #search-viewer-image-area,#search-edit-panel {max-height:none;overflow:visible;}
+      #search-edit-ratio-wrap {display:none;}
+    }
   </style>
 </head>
 
@@ -698,9 +731,11 @@
             <div class="search-actions">
               <button type="button" id="search-viewer-back" class="secondary-button">← 検索結果へ戻る</button>
               <button type="button" id="search-viewer-print" class="primary-button">この1題を印刷</button>
+              <button type="button" id="search-viewer-edit" class="secondary-button">大問情報を編集</button>
             </div>
             <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
             <p id="search-viewer-meta"></p>
+            <div id="search-viewer-layout"><div id="search-viewer-image-area">
             <div class="search-actions" aria-label="表示する画像">
               <button type="button" class="secondary-button search-viewer-mode" data-view="problem" aria-pressed="true">問題</button>
               <button type="button" class="secondary-button search-viewer-mode" data-view="solution" aria-pressed="false">解答・解説</button>
@@ -714,6 +749,37 @@
               <section id="search-viewer-solution-pane" class="search-viewer-pane" hidden>
                 <h3>解答・解説</h3><div id="search-viewer-solution-images"></div>
               </section>
+            </div>
+            </div>
+            <aside id="search-edit-panel" hidden aria-label="大問情報の編集">
+              <div class="search-actions" style="justify-content:space-between">
+                <h3>大問情報を編集</h3>
+                <button type="button" id="search-edit-close" class="secondary-button">編集を閉じる</button>
+              </div>
+              <p><small>登録済みの状態を維持します。変更は「保存する」を押したときだけ反映します。</small></p>
+              <div id="search-edit-ratio-wrap"><label for="search-edit-ratio">画像：編集欄</label><input id="search-edit-ratio" type="range" min="45" max="70" value="60" step="1"><output id="search-edit-ratio-output">60：40</output></div>
+              <p id="search-edit-status" role="status" aria-live="polite"></p>
+              <fieldset id="search-edit-fields" disabled>
+                <div class="search-edit-meta">
+                  <label>主分野<select id="search-edit-primary"><option value="">未設定</option></select></label>
+                  <label>中分類<select id="search-edit-middle"><option value="">未設定</option></select></label>
+                  <label>難易度<select id="search-edit-difficulty"><option value="">未設定</option><option value="1">1 教科書基本</option><option value="2">2 教科書標準</option><option value="3">3 教科書発展</option><option value="4">4 教科書＋α</option><option value="5">5 入試基本</option><option value="6">6 入試標準</option><option value="7">7 入試発展</option></select></label>
+                  <label>配点<input id="search-edit-score" type="text" inputmode="decimal" placeholder="未設定"></label>
+                  <label>配点ソース<select id="search-edit-score-source"><option value="未設定">未設定</option><option value="公表">公表</option><option value="推定">推定</option></select></label>
+                  <label>基準解答時間（分）<input id="search-edit-minutes" type="text" inputmode="numeric" placeholder="未設定"></label>
+                </div>
+                <label><input type="checkbox" id="search-edit-review"> あとで整備（要整備フラグ）</label>
+                <div class="search-edit-tag-group"><strong>関連分野（複数選択）</strong><div id="search-edit-related" class="search-edit-tags"></div></div>
+                <div class="search-edit-tag-group"><strong>内容タグ（複数選択）</strong><input id="search-edit-content-filter" type="search" placeholder="内容タグを検索" aria-label="内容タグを検索"><div id="search-edit-content" class="search-edit-tags"></div></div>
+                <div class="search-edit-tag-group"><strong>解法タグ（複数選択）</strong><input id="search-edit-method-filter" type="search" placeholder="解法タグを検索" aria-label="解法タグを検索"><div id="search-edit-method" class="search-edit-tags"></div></div>
+              </fieldset>
+              <div class="search-actions" style="margin-top:12px">
+                <button type="button" id="search-edit-save" class="primary-button" disabled>保存する</button>
+                <button type="button" id="search-edit-reload" class="secondary-button">最新データを再読込</button>
+              </div>
+              <p><small>この画面では分類・タグ・難易度等のみ編集できます。出典・画像や大問の追加・削除は変更しません。</small></p>
+            </aside>
+
             </div>
           </div>
         </section>
@@ -1620,6 +1686,7 @@
     /* ===== 画面切替 ===== */
 
     function showPage(pageName) {
+      if (!canLeaveRegisteredEditor()) return;
 
       document
         .querySelectorAll(".page")
@@ -1797,6 +1864,7 @@
     }
     function resetSearchSession() {
       searchRequest++;
+      searchEditChanged = false;
       resetPrintSession();
       clearSearchViewer();
       searchViewerReturnButton = null;
@@ -1817,7 +1885,10 @@
       setSearchBusy(false);
     }
 
-    async function runProblemSearch() {
+    async function runProblemSearch(options = {}) {
+      if (!canLeaveRegisteredEditor()) return;
+      const pageToRestore = options.keepPage === true ? searchPage : 0;
+      searchEditChanged = false;
       clearSearchViewer();
       searchViewerReturnButton = null;
       const criteria = searchCurrentCriteria();
@@ -1926,7 +1997,7 @@
           String(a.set.set_code||"").localeCompare(String(b.set.set_code||""),"ja",{numeric:true}) ||
           (Number(a.problem.order_no)||0) - (Number(b.problem.order_no)||0) ||
           String(a.id).localeCompare(String(b.id)));
-        searchPage = 0;
+        searchPage = pageToRestore;
         renderSearchPage();
       } catch (error) {
         if (request !== searchRequest) return;
@@ -1988,6 +2059,16 @@
         viewButton.textContent = "問題を見る";
         viewButton.addEventListener("click", () => openSearchViewer(result.id, viewButton));
         card.appendChild(viewButton);
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.className = "secondary-button";
+        editButton.style.marginLeft = "8px";
+        editButton.textContent = "大問情報を編集";
+        editButton.addEventListener("click",()=>{
+          openSearchViewer(result.id,editButton);
+          openRegisteredEditor(result.id);
+        });
+        card.appendChild(editButton);
         const printLabel = printElement("label","search-print-select");
         const printCheck = document.createElement("input");
         printCheck.type = "checkbox";
@@ -2021,6 +2102,7 @@
       searchUI("viewer-panes").classList.toggle("viewer-both", mode === "both");
     }
     function clearSearchViewer() {
+      closeRegisteredEditor();
       searchViewerRequest++;
       searchViewerOpen = false;
       searchViewerProblemId = null;
@@ -2033,10 +2115,13 @@
       searchUI("viewer-solution-images").replaceChildren();
       setSearchViewerMode("problem");
     }
-    function backFromSearchViewer() {
+    async function backFromSearchViewer() {
+      if (!canLeaveRegisteredEditor()) return;
+      const refresh = searchEditChanged;
       clearSearchViewer();
       const button = searchViewerReturnButton;
       searchViewerReturnButton = null;
+      if (refresh) await runProblemSearch({keepPage:true});
       if (button?.isConnected) button.focus({preventScroll:true});
       window.scrollTo(0, searchViewerScroll);
     }
@@ -2552,6 +2637,274 @@
         }
       }
     });
+
+    /* ===== 登録済み大問：検索から独立した編集（登録ウィザードは変更しない） ===== */
+    const editUI = id => searchUI("edit-"+id);
+    const editTables = {
+      related:{table:"math_problem_related_fields",key:"field_id"},
+      content:{table:"math_problem_content_tags",key:"content_tag_id"},
+      method:{table:"math_problem_method_tags",key:"method_tag_id"}
+    };
+    const editColumns = "id,problem_set_id,primary_field_id,middle_category_id,difficulty_level,score,score_source,baseline_minutes,needs_review";
+    const editKeys = ["primary_field_id","middle_category_id","difficulty_level","score","score_source","baseline_minutes","needs_review"];
+    let editState = null;
+    let editRequest = 0;
+    let editSaving = false;
+    let editDirty = false;
+    let searchEditChanged = false;
+    function editStatus(message,error=false) {
+      editUI("status").textContent = message;
+      editUI("status").classList.toggle("error",error);
+    }
+    function setEditRatio(value,save=false) {
+      const ratio = Math.max(45,Math.min(70,Number(value)||60));
+      searchUI("viewer-layout").style.setProperty("--search-edit-left",ratio+"fr");
+      searchUI("viewer-layout").style.setProperty("--search-edit-right",(100-ratio)+"fr");
+      editUI("ratio").value = ratio;
+      editUI("ratio-output").textContent = ratio+"："+(100-ratio);
+      if (save) setProblemInfoRatio(ratio,true);
+    }
+    function canLeaveRegisteredEditor() {
+      if (editSaving) {alert("保存処理の完了をお待ちください。");return false;}
+      return !editDirty || confirm("未保存の大問情報があります。変更を破棄して戻りますか？");
+    }
+    function clearRegisteredEditFields() {
+      for(const key of ["primary","middle"]) editUI(key).replaceChildren(new Option("未設定",""));
+      for(const key of ["difficulty","score","minutes","content-filter","method-filter"]) editUI(key).value="";
+      editUI("score-source").value="未設定";
+      editUI("review").checked=false;
+      for(const key of Object.keys(editTables)) editUI(key).replaceChildren();
+    }
+    function closeRegisteredEditor() {
+      editRequest++;
+      editState=null; editDirty=false; editSaving=false;
+      editUI("panel").hidden=true;
+      searchUI("viewer-layout").classList.remove("editing");
+      editUI("fields").disabled=true;
+      editUI("save").disabled=true;
+      editUI("reload").disabled=false;
+      editStatus("");
+      clearRegisteredEditFields();
+    }
+    function editSetOptions(select,rows,value) {
+      select.replaceChildren(new Option("未設定",""));
+      for(const row of rows) select.appendChild(new Option(String(row.name||"名称未設定"),row.id));
+      if(value && !rows.some(row=>String(row.id)===String(value))) select.appendChild(new Option("保存済み（名称未設定）",value));
+      select.value=value||"";
+    }
+    function editFillTags(key,rows,selected) {
+      const area=editUI(key);area.replaceChildren();
+      const byId=new Map(rows.map(row=>[String(row.id),row]));
+      for(const id of selected) if(!byId.has(id)) byId.set(id,{id,name:"保存済み（名称未設定）",is_active:false});
+      const sorted=[...byId.values()].filter(row=>row.is_active!==false||selected.includes(String(row.id))).sort((a,b)=>
+        Number(selected.includes(String(b.id)))-Number(selected.includes(String(a.id))) ||
+        String(a.name||"").localeCompare(String(b.name||""),"ja"));
+      for(const row of sorted) {
+        const label=document.createElement("label");
+        const box=document.createElement("input");box.type="checkbox";box.value=String(row.id);
+        box.checked=selected.includes(box.value);
+        box.dataset.inactive=String(row.is_active===false);
+        label.append(box,document.createTextNode(String(row.name||"名称未設定")+(row.is_active===false?"（停止中）":"")));
+        area.appendChild(label);
+      }
+      if(!sorted.length) area.textContent="選択できる項目はありません。";
+    }
+    function editSelected(key) {
+      return [...editUI(key).querySelectorAll("input:checked")].map(box=>box.value).sort();
+    }
+    function editRelatedConstraint() {
+      const primary=editUI("primary").value;
+      editUI("related").querySelectorAll("input").forEach(box=>{
+        // 主分野と同じ分野は関連分野として新規登録できない。
+        box.disabled=box.value===primary || (box.dataset.inactive==="true"&&!box.checked);
+      });
+    }
+    function editReadForm() {
+      const number=(id,integer=false)=>{
+        const raw=editUI(id).value.normalize("NFKC").replace(/[\s\u3000]/g,"");
+        if(!raw)return null;
+        if(!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(Number(raw)) || Number(raw)<=0 || (integer&&!Number.isInteger(Number(raw)))) throw new Error(id==="score"?"配点は0より大きい数値を入力してください。":"基準解答時間は1以上の整数を入力してください。");
+        return Number(raw);
+      };
+      return {values:{
+        primary_field_id:editUI("primary").value||null,
+        middle_category_id:editUI("middle").value||null,
+        difficulty_level:editUI("difficulty").value?Number(editUI("difficulty").value):null,
+        score:number("score"),score_source:editUI("score-source").value||null,
+        baseline_minutes:number("minutes",true),needs_review:editUI("review").checked
+      },links:Object.fromEntries(Object.keys(editTables).map(key=>[key,editSelected(key)]))};
+    }
+    function editNormalize(problem) {
+      return {primary_field_id:problem.primary_field_id??null,middle_category_id:problem.middle_category_id??null,
+        difficulty_level:problem.difficulty_level==null?null:Number(problem.difficulty_level),
+        score:problem.score==null?null:Number(problem.score),score_source:problem.score_source??"未設定",
+        baseline_minutes:problem.baseline_minutes==null?null:Number(problem.baseline_minutes),needs_review:!!problem.needs_review};
+    }
+    function editSame(a,b) {return JSON.stringify(a)===JSON.stringify(b);}
+    function markRegisteredEditDirty() {
+      if(!editState || editSaving)return;
+      try{
+        const data=editReadForm();
+        editDirty=!editSame(data,{values:editState.values,links:editState.links});
+        editUI("save").disabled=!editDirty;
+        editStatus(editDirty?"未保存の変更があります。":"保存済みの情報です。");
+      }catch(error){
+        editDirty=true;editUI("save").disabled=true;editStatus(error.message,true);
+      }
+    }
+    async function readRegisteredEditSnapshot(result) {
+      const {data:problem,error:problemError}=await client.from("math_problems").select(editColumns)
+        .eq("id",result.id).eq("problem_set_id",result.set.id).is("deleted_at",null).maybeSingle();
+      if(problemError||!problem)throw new Error("大問の情報を取得できませんでした。");
+      const {data:set,error:setError}=await client.from("math_problem_sets").select("id,status")
+        .eq("id",result.set.id).eq("status","registered").is("deleted_at",null).maybeSingle();
+      if(setError||!set)throw new Error("この問題セットは登録済みではないか、参照できません。");
+      const links=Object.fromEntries(await Promise.all(Object.entries(editTables).map(async([name,{table,key}])=>{
+        const rows=await searchReadRows(table,key,[key],query=>query.eq("problem_id",result.id));
+        return [name,[...new Set(rows.map(row=>String(row[key])))].sort()];
+      })));
+      return {raw:problem,values:editNormalize(problem),links};
+    }
+    async function openRegisteredEditor(problemId) {
+      const result=searchMatches.find(row=>row.id===problemId);
+      if(!result||!searchViewerOpen||searchViewerProblemId!==problemId)return;
+      if(editSaving)return;
+      const request=++editRequest;
+      editState=null;editDirty=false;
+      editUI("panel").hidden=false;searchUI("viewer-layout").classList.add("editing");
+      let ratio=60;try{const v=localStorage.getItem("math-db-step4-image-ratio");if(v!==null)ratio=Number(v)||60;}catch(_){}
+      setEditRatio(ratio);
+      editUI("fields").disabled=true;editUI("save").disabled=true;editUI("reload").disabled=true;
+      clearRegisteredEditFields();
+      editStatus("大問情報を読み込んでいます...");
+      const active=()=>request===editRequest&&searchViewerOpen&&searchViewerProblemId===problemId;
+      try{
+        const [snapshot,fields,middle,content,method]=await Promise.all([
+          readRegisteredEditSnapshot(result),
+          searchReadRows("math_fields","id,name",["id"]),
+          searchReadRows("math_middle_categories","id,name,field_id",["id"]),
+          searchReadRows("math_content_tags","id,name,is_active",["id"]),
+          searchReadRows("math_method_tags","id,name,is_active",["id"])
+        ]);
+        if(!active())return;
+        editState={result,...snapshot,masters:{fields,middle,content,method}};
+        const v=snapshot.values;
+        editSetOptions(editUI("primary"),fields,v.primary_field_id);
+        editSetOptions(editUI("middle"),middle.filter(row=>row.field_id===v.primary_field_id),v.middle_category_id);
+        editUI("difficulty").value=v.difficulty_level??"";
+        editUI("score").value=v.score??"";
+        editUI("score-source").value=v.score_source;
+        editUI("minutes").value=v.baseline_minutes??"";
+        editUI("review").checked=v.needs_review;
+        editUI("content-filter").value=editUI("method-filter").value="";
+        editFillTags("related",fields,snapshot.links.related);
+        editFillTags("content",content,snapshot.links.content);
+        editFillTags("method",method,snapshot.links.method);
+        editRelatedConstraint();
+        // 未対応の保存値があれば、勝手な正規化で変更しない。
+        if(!editSame(editReadForm(),{values:snapshot.values,links:snapshot.links})) {
+          editState=null;
+          editStatus("保存済み情報を正しく表示できないため、この画面での編集を中止しました。",true);
+          return;
+        }
+        editUI("fields").disabled=false;
+        editStatus("保存済みの情報です。");
+      }catch(error){
+        if(active())editStatus("大問情報を取得できませんでした。最新データを再読込してください。",true);
+      }finally{if(active())editUI("reload").disabled=false;}
+    }
+    function assertEditResponse(data,error,match) {
+      if(error||!Array.isArray(data)||data.length!==1||!match(data[0]))throw new Error("保存結果を1件確認できませんでした。");
+    }
+    async function saveRegisteredEditor() {
+      if(!editState||editSaving||!editDirty)return;
+      let desired;
+      try{desired=editReadForm();}catch(error){editStatus(error.message,true);return;}
+      const old=editState,result=old.result,request=editRequest;
+      const active=()=>request===editRequest&&searchViewerProblemId===result.id&&searchViewerOpen;
+      editSaving=true;editUI("fields").disabled=true;editUI("save").disabled=true;editUI("reload").disabled=true;
+      editStatus("保存前に現在の情報を確認しています...");
+      let attempted=false;
+      try{
+        const fresh=await readRegisteredEditSnapshot(result);
+        if(!active())return;
+        if(!editSame({values:fresh.values,links:fresh.links},{values:old.values,links:old.links})){
+          searchEditChanged=true;
+          editStatus("別の操作で情報が変更されています。保存せずに中止しました。最新データを再読込してください。",true);
+          editState=null;editDirty=false;
+          return;
+        }
+        const changes=Object.fromEntries(editKeys.filter(key=>!Object.is(old.values[key],desired.values[key])).map(key=>[key,desired.values[key]]));
+        if(Object.keys(changes).length){
+          attempted=true;searchEditChanged=true;
+          let query=client.from("math_problems").update(changes)
+            .eq("id",result.id).eq("problem_set_id",result.set.id).is("deleted_at",null);
+          for(const key of editKeys)query=fresh.raw[key]==null?query.is(key,null):query.eq(key,fresh.raw[key]);
+          const {data,error}=await query.select(editColumns);
+          if(!active())return;
+          assertEditResponse(data,error,row=>row.id===result.id&&row.problem_set_id===result.set.id&&
+            Object.entries(changes).every(([key,value])=>Object.is(editNormalize(row)[key],value)));
+        }
+        for(const [name,{table,key}] of Object.entries(editTables)){
+          const before=new Set(old.links[name]),after=new Set(desired.links[name]);
+          // 明示的に変更された関連だけを1行ずつ更新する。全件削除・再登録はしない。
+          for(const value of after)if(!before.has(value)){
+            if(!active())return;
+            attempted=true;searchEditChanged=true;
+            const {data,error}=await client.from(table).insert({problem_id:result.id,[key]:value}).select("problem_id,"+key);
+            if(!active())return;
+            assertEditResponse(data,error,row=>row.problem_id===result.id&&String(row[key])===value);
+          }
+          for(const value of before)if(!after.has(value)){
+            if(!active())return;
+            attempted=true;searchEditChanged=true;
+            const {data,error}=await client.from(table).delete().eq("problem_id",result.id).eq(key,value).select("problem_id,"+key);
+            if(!active())return;
+            assertEditResponse(data,error,row=>row.problem_id===result.id&&String(row[key])===value);
+          }
+        }
+        const saved=await readRegisteredEditSnapshot(result);
+        if(!active())return;
+        if(!editSame({values:saved.values,links:saved.links},desired))throw new Error("保存後の情報が一致しません。");
+        editState={...old,...saved};editDirty=false;
+        editUI("score").value=saved.values.score??"";editUI("minutes").value=saved.values.baseline_minutes??"";
+        searchUI("viewer-meta").textContent=[printResultSource(result),"主分野："+searchLabel(searchNameMap(old.masters.fields),saved.values.primary_field_id),
+          "難易度："+searchDataText(saved.values.difficulty_level)].filter(Boolean).join(" ｜ ");
+        editStatus("保存しました。登録済みの状態は維持されています。");
+      }catch(error){
+        if(!active())return;
+        editState=null;editDirty=false;
+        editStatus(attempted?"保存結果を確認できませんでした。一部が反映された可能性があります。最新データを再読込し、内容を確認してください。":"保存前の確認に失敗したため、中止しました。最新データを再読込してください。",true);
+      }finally{
+        if(active()){
+          editSaving=false;editUI("reload").disabled=false;
+          editUI("fields").disabled=!editState;
+          editUI("save").disabled=!editState||!editDirty;
+        }
+      }
+    }
+    editUI("primary").addEventListener("change",()=>{
+      if(!editState)return;
+      editSetOptions(editUI("middle"),editState.masters.middle.filter(row=>row.field_id===editUI("primary").value),"");
+      editUI("related").querySelectorAll("input").forEach(box=>{if(box.value===editUI("primary").value)box.checked=false;});
+      editRelatedConstraint();markRegisteredEditDirty();
+    });
+    editUI("fields").addEventListener("input",event=>{
+      if(event.target.type!=="search"&&event.target!==editUI("primary"))markRegisteredEditDirty();
+    });
+    editUI("fields").addEventListener("change",event=>{
+      if(event.target.dataset.inactive==="true"&&!event.target.checked)event.target.disabled=true;
+      if(event.target.type!=="search"&&event.target!==editUI("primary"))markRegisteredEditDirty();
+    });
+    for(const key of ["content","method"])editUI(key+"-filter").addEventListener("input",()=>{
+      const keyword=editUI(key+"-filter").value.trim().toLowerCase();
+      editUI(key).querySelectorAll("label").forEach(label=>{label.hidden=!label.textContent.toLowerCase().includes(keyword);});
+    });
+    editUI("ratio").addEventListener("input",()=>setEditRatio(editUI("ratio").value,true));
+    editUI("close").addEventListener("click",()=>{if(canLeaveRegisteredEditor())closeRegisteredEditor();});
+    editUI("reload").addEventListener("click",()=>{if(canLeaveRegisteredEditor()&&searchViewerProblemId)openRegisteredEditor(searchViewerProblemId);});
+    editUI("save").addEventListener("click",saveRegisteredEditor);
+    searchUI("viewer-edit").addEventListener("click",()=>{if(editUI("panel").hidden&&searchViewerProblemId)openRegisteredEditor(searchViewerProblemId);});
 
     searchUI("submit").addEventListener("click", runProblemSearch);
     searchUI("clear").addEventListener("click", () => {
