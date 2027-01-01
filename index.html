@@ -430,6 +430,58 @@
         font-size: 22px;
       }
     }
+    /* ===== A4印刷：独立したプレビューと印刷用紙面 ===== */
+    #math-print-root[hidden] { display:none !important; }
+    body.math-print-active #app, body.math-print-active #login-screen { display:none !important; }
+    #math-print-root { max-width:1480px; margin:auto; padding:20px; }
+    .math-print-header,.math-print-tools { display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+    .math-print-header h1 { font-size:22px; margin:0; }
+    .math-print-shell { display:grid; grid-template-columns:minmax(280px,355px) minmax(0,1fr); gap:18px; align-items:start; margin-top:16px; }
+    .math-print-tools { background:white; padding:12px 16px; border:1px solid #e0e6e8; border-radius:10px; }
+    .math-print-tools h2 { margin:0; font-size:18px; }
+    .math-print-tools p { margin:4px 0 0; font-size:13px; }
+    .math-print-controls fieldset { border:0; padding:0; margin:0 0 14px; }
+    .math-print-controls legend { font-weight:700; margin-bottom:5px; }
+    .math-print-controls fieldset label { display:block; padding:5px 0; }
+    .math-print-controls input[type=radio], .search-print-select input { accent-color:#176b70; }
+    .math-print-order-row { display:flex; gap:6px; align-items:center; padding:10px 0; border-top:1px solid #e0e6e8; }
+    .math-print-order-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+    .math-print-order-row small { display:block; color:#54666d; }
+    .math-print-order-row button { padding:4px 10px; }
+    .math-print-warnings { border:1px solid #e4c07b; background:#fff6df; color:#75511b; padding:10px 14px; margin-top:12px; border-radius:8px; }
+    .math-print-warnings p { margin:4px 0; }
+    .math-print-scroll { overflow:auto; margin-top:12px; padding:16px 8px; background:#dbe4e7; border-radius:9px; }
+    .math-print-empty { padding:32px; text-align:center; color:#54666d; }
+    .math-print-paper { position:relative; margin:0 auto 16px; width:210mm; height:296.5mm; padding:12mm; background:white; color:#121212; box-shadow:0 2px 12px #223b4740; overflow:hidden; font-family:"Noto Sans JP","Yu Gothic",Meiryo,sans-serif; }
+    .math-print-paper-top { height:12mm; display:flex; align-items:center; justify-content:space-between; border-bottom:.3mm solid #444; margin-bottom:3mm; }
+    .math-print-paper-top strong { font-size:14pt; }
+    .math-print-paper-body { height:250mm; overflow:hidden; display:flex; flex-direction:column; }
+    .math-print-block { flex:none; display:flex; flex-direction:column; margin-bottom:2mm; }
+    .math-print-block-title { height:7mm; flex:none; display:flex; gap:3mm; align-items:center; font-size:10pt; white-space:nowrap; overflow:hidden; }
+    .math-print-block-title span { color:#333; font-size:8.5pt; font-weight:400; overflow:hidden; text-overflow:ellipsis; }
+    .math-print-crop { display:block; flex:none; align-self:flex-start; margin-bottom:1mm; object-fit:contain; max-width:100%; object-position:left top; }
+    .math-print-footer { position:absolute; bottom:6mm; left:12mm; right:12mm; text-align:center; font-size:8pt; color:#444; }
+    .search-print-select { display:inline-flex; align-items:center; gap:6px; margin:8px 0 0 12px; font-weight:600; }
+    #math-print-root button:disabled, #search-print-open:disabled, #search-print-clear:disabled { opacity:.45; cursor:not-allowed; }
+    @media(max-width:1070px) {
+      .math-print-shell { grid-template-columns:1fr; }
+      #math-print-root { padding:12px; }
+    }
+    @media print {
+      @page { size:A4 portrait; margin:0; }
+      body.math-print-active { margin:0!important; padding:0!important; background:white!important; width:210mm; }
+      body.math-print-active > :not(#math-print-root) { display:none!important; }
+      body.math-print-active #math-print-root, body.math-print-active .math-print-shell,
+      body.math-print-active .math-print-preview, body.math-print-active .math-print-scroll {
+        display:block!important; margin:0!important; padding:0!important; max-width:none!important;
+        overflow:visible!important; background:white!important;
+      }
+      body.math-print-active .math-print-header, body.math-print-active .math-print-controls,
+      body.math-print-active .math-print-tools, body.math-print-active .math-print-warnings { display:none!important; }
+      body.math-print-active .math-print-paper { box-shadow:none!important; margin:0!important; width:210mm; height:296.5mm; break-after:page; page-break-after:always; }
+      body.math-print-active .math-print-paper:last-child { break-after:auto; page-break-after:auto; }
+      body.math-print-active:not(.math-print-ready) .math-print-paper { display:none!important; }
+    }
   </style>
 </head>
 
@@ -628,6 +680,12 @@
           <div class="card">
             <h2>検索結果</h2>
             <p id="search-status" role="status" aria-live="polite">検索条件を指定してください。</p>
+            <div class="search-actions" aria-label="印刷する問題を選択">
+              <span id="search-print-count" role="status">0題選択</span>
+              <button type="button" id="search-print-open" class="primary-button" disabled>選択した問題を印刷</button>
+              <button type="button" id="search-print-clear" class="secondary-button" disabled>選択解除</button>
+            </div>
+            <p><small>印刷用の選択は検索条件やページを変更しても保持されます。選択解除でリセットできます。</small></p>
             <div id="search-results"></div>
             <div id="search-pagination" class="search-actions" hidden>
               <button id="search-prev" class="secondary-button" type="button">前のページ</button>
@@ -639,6 +697,7 @@
           <div id="search-detail-view" class="card" hidden>
             <div class="search-actions">
               <button type="button" id="search-viewer-back" class="secondary-button">← 検索結果へ戻る</button>
+              <button type="button" id="search-viewer-print" class="primary-button">この1題を印刷</button>
             </div>
             <h2 id="search-viewer-title" style="margin-top:14px;"></h2>
             <p id="search-viewer-meta"></p>
@@ -1505,6 +1564,44 @@
   </div>
 
 
+  <!-- 印刷プレビュー：問題登録画面とは独立。印刷には切り抜き済み画像だけを配置する。 -->
+  <div id="math-print-root" hidden>
+    <header class="math-print-header">
+      <h1>数学問題DB　印刷プレビュー</h1>
+      <button type="button" id="math-print-back" class="secondary-button">← 元の画面へ戻る</button>
+    </header>
+    <div class="math-print-shell">
+      <aside class="math-print-controls">
+        <div class="card">
+          <h2>1. 印刷順序 <span id="math-print-count"></span></h2>
+          <div id="math-print-order"></div>
+          <p><small>上から順に印刷します。問題の追加は検索結果で選択してください。</small></p>
+        </div>
+        <div class="card">
+          <h2>2. 印刷設定</h2>
+          <fieldset><legend>印刷内容</legend>
+            <label><input name="math-print-mode" type="radio" value="problem" checked> 問題のみ（初期値）</label>
+            <label><input name="math-print-mode" type="radio" value="both"> 問題＋解答（別ページ）</label>
+            <label><input name="math-print-mode" type="radio" value="solution"> 解答のみ</label>
+          </fieldset>
+          <fieldset><legend>紙面の配置</legend>
+            <label><input name="math-print-layout" type="radio" value="packed" checked> 自動配置（余白を節約）</label>
+            <label><input name="math-print-layout" type="radio" value="separate"> 1題ごとに改ページ（演習向け）</label>
+          </fieldset>
+          <small>A4縦・左右12mm余白。切り抜き画像の縦横比を維持し、長い画像は1ページ内に縮小します。</small>
+        </div>
+      </aside>
+      <section class="math-print-preview">
+        <div class="math-print-tools">
+          <div><h2>A4 印刷プレビュー</h2><p id="math-print-summary" role="status" aria-live="polite"></p></div>
+          <button type="button" id="math-print-submit" class="primary-button" disabled>印刷 / PDF保存</button>
+        </div>
+        <div id="math-print-warnings" class="math-print-warnings" role="status" hidden></div>
+        <div id="math-print-paper" class="math-print-scroll"></div>
+      </section>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script>
@@ -1548,6 +1645,7 @@
       if (navButton) {
         navButton.classList.add("active");
       }
+      if (printOpen) closePrint(false);
       if (pageName !== "search" && searchViewerOpen) clearSearchViewer();
       if (pageName === "search") runProblemSearch();
       if (pageName === "home") loadHomeData();
@@ -1699,6 +1797,7 @@
     }
     function resetSearchSession() {
       searchRequest++;
+      resetPrintSession();
       clearSearchViewer();
       searchViewerReturnButton = null;
       clearSearchResults();
@@ -1889,6 +1988,18 @@
         viewButton.textContent = "問題を見る";
         viewButton.addEventListener("click", () => openSearchViewer(result.id, viewButton));
         card.appendChild(viewButton);
+        const printLabel = printElement("label","search-print-select");
+        const printCheck = document.createElement("input");
+        printCheck.type = "checkbox";
+        printCheck.dataset.problemId = result.id;
+        printCheck.checked = printSelection.has(result.id);
+        printCheck.addEventListener("change",()=>{
+          if (printCheck.checked) printSelection.set(result.id,result);
+          else printSelection.delete(result.id);
+          updatePrintSelection();
+        });
+        printLabel.append(printCheck,document.createTextNode("印刷用に選択"));
+        card.appendChild(printLabel);
         area.appendChild(card);
       }
     }
@@ -1898,6 +2009,7 @@
     let searchViewerOpen = false;
     let searchViewerScroll = 0;
     let searchViewerReturnButton = null;
+    let searchViewerProblemId = null;
 
     function setSearchViewerMode(mode) {
       if (!["problem","solution","both"].includes(mode)) return;
@@ -1911,6 +2023,7 @@
     function clearSearchViewer() {
       searchViewerRequest++;
       searchViewerOpen = false;
+      searchViewerProblemId = null;
       searchUI("detail-view").hidden = true;
       searchUI("list-view").hidden = false;
       searchUI("viewer-title").textContent = "";
@@ -2006,6 +2119,7 @@
       clearSearchViewer();
       const request = ++searchViewerRequest;
       searchViewerOpen = true;
+      searchViewerProblemId = problemId;
       searchViewerScroll = window.scrollY || 0;
       searchViewerReturnButton = returnButton;
       searchUI("list-view").hidden = true;
@@ -2097,6 +2211,347 @@
     for (const button of document.querySelectorAll(".search-viewer-mode")) {
       button.addEventListener("click", () => setSearchViewerMode(button.dataset.view));
     }
+
+    /* ===== 問題検索：A4印刷（読み取り専用） ===== */
+    const printUI = id => document.getElementById("math-print-" + id);
+    let printSelection = new Map();
+    let printItems = [];
+    let printData = new Map();
+    let printRequest = 0;
+    let printOpen = false;
+    let printBasket = false;
+    let printReturn = null;
+    let printScroll = 0;
+    let printLoaded = false;
+    let printLoadFailed = false;
+    let printSubmitting = false;
+    let printSubmitToken = 0;
+    const printChoice = name => document.querySelector('input[name="math-print-'+name+'"]:checked').value;
+    function printElement(tag, cls, text) {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+    function printResultTitle(result) {
+      return [searchDataText(result.set.set_code),result.problem.original_label || ("第"+result.problem.order_no+"問")].join(" ｜ ");
+    }
+    function printResultSource(result) {
+      return [searchDataText(result.set.year,"年度"),searchDataText(result.set.source_type),result.university].filter(Boolean).join(" ｜ ");
+    }
+    function updatePrintSelection() {
+      searchUI("print-count").textContent = printSelection.size + "題選択";
+      searchUI("print-open").disabled = printSelection.size === 0;
+      searchUI("print-clear").disabled = printSelection.size === 0;
+      document.querySelectorAll(".search-print-select input").forEach(input=>{
+        input.checked = printSelection.has(input.dataset.problemId);
+      });
+    }
+    function resetPrintSession() {
+      closePrint(false);
+      printSelection.clear();
+      updatePrintSelection();
+    }
+    function openPrint(results, returnButton, basket) {
+      if (!results.length) return;
+      printItems = results.slice();
+      printBasket = basket;
+      printReturn = returnButton;
+      printScroll = window.scrollY || 0;
+      printOpen = true;
+      printUI("root").hidden = false;
+      document.body.classList.add("math-print-active");
+      document.querySelector('input[name="math-print-mode"][value="problem"]').checked = true;
+      document.querySelector('input[name="math-print-layout"][value="packed"]').checked = true;
+      renderPrintOrder();
+      refreshPrint();
+      window.scrollTo(0,0);
+      printUI("back").focus();
+    }
+    function closePrint(restore = true) {
+      const wasOpen = printOpen;
+      printRequest++;
+      printOpen = false;
+      printLoaded = false;
+      printLoadFailed = false;
+      printSubmitting = false;
+      printSubmitToken++;
+      printItems = [];
+      printData.clear();
+      printUI("root").hidden = true;
+      document.body.classList.remove("math-print-active","math-print-ready");
+      for (const id of ["order","paper","warnings","summary"]) printUI(id).replaceChildren();
+      printUI("warnings").hidden = true;
+      printUI("submit").disabled = true;
+      const target = printReturn;
+      printReturn = null;
+      if (wasOpen && restore) {
+        if (target?.isConnected) target.focus({preventScroll:true});
+        window.scrollTo(0,printScroll);
+      }
+    }
+    function renderPrintOrder() {
+      const area = printUI("order");
+      area.replaceChildren();
+      printUI("count").textContent = "（"+printItems.length+"題）";
+      if (!printItems.length) area.textContent = "問題が選択されていません。";
+      const button = (label,description,disabled,action) => {
+        const b = printElement("button","secondary-button",label);
+        b.type = "button"; b.disabled = disabled; b.setAttribute("aria-label",description);
+        b.addEventListener("click",action);
+        return b;
+      };
+      printItems.forEach((result,index)=>{
+        const row = printElement("div","math-print-order-row");
+        row.dataset.problemId = result.id;
+        const title = printElement("div","",(index+1)+". "+printResultTitle(result));
+        title.appendChild(printElement("small","",printResultSource(result)));
+        const updateBasket = () => {
+          if (printBasket) {
+            printSelection = new Map(printItems.map(item=>[item.id,item]));
+            updatePrintSelection();
+          }
+        };
+        const move = delta => {
+          [printItems[index],printItems[index+delta]] = [printItems[index+delta],printItems[index]];
+          updateBasket(); renderPrintOrder();
+          if (printLoaded) renderPrintPages();
+        };
+        row.append(title,button("↑",printResultTitle(result)+"を上へ",index===0,()=>move(-1)),
+          button("↓",printResultTitle(result)+"を下へ",index===printItems.length-1,()=>move(1)),
+          button("×",printResultTitle(result)+"を除外",false,()=>{
+            printItems.splice(index,1);
+            updateBasket(); renderPrintOrder(); refreshPrint();
+          }));
+        area.appendChild(row);
+      });
+    }
+
+    // 署名URLから元画像を読み込む。CORSや読込失敗時は印刷を許可しない。
+    function readPrintImage(url) {
+      return new Promise((resolve,reject)=>{
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        let timer;
+        const done = (error) => {
+          clearTimeout(timer);
+          img.onload = null; img.onerror = null;
+          if (error) reject(error); else resolve(img);
+        };
+        timer = setTimeout(()=>done(new Error("画像読込タイムアウト")),20000);
+        img.onload = ()=>done(null);
+        img.onerror = ()=>done(new Error("画像読込エラー"));
+        img.src = url;
+      });
+    }
+    // CSSで元画像を隠すのではなく、切り抜いたピクセルだけを新規PNGにする。
+    // 小数座標は内側の整数ピクセルへ丸め、隣接する別問題を混入させない。
+    function makePrintCrop(img, region) {
+      const geometry = viewerCropGeometry(region);
+      const width = img.naturalWidth, height = img.naturalHeight;
+      if (!geometry || !(width>0 && height>0)) throw new Error("切り抜き範囲エラー");
+      const left = Math.max(0,Math.ceil(geometry.x*width-1e-7));
+      const top = Math.max(0,Math.ceil(geometry.y*height-1e-7));
+      const right = Math.min(width,Math.floor((geometry.x+geometry.w)*width+1e-7));
+      const bottom = Math.min(height,Math.floor((geometry.y+geometry.h)*height+1e-7));
+      const w = right-left, h = bottom-top;
+      if (!(w>0 && h>0)) throw new Error("切り抜き範囲エラー");
+      const scale = Math.min(1,2600/w,3600/h);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1,Math.round(w*scale));
+      canvas.height = Math.max(1,Math.round(h*scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("画像生成エラー");
+      context.fillStyle = "#fff";
+      context.fillRect(0,0,canvas.width,canvas.height);
+      // 縮小時も範囲外の画素を補間しない。
+      context.imageSmoothingEnabled = false;
+      context.drawImage(img,left,top,w,h,0,0,canvas.width,canvas.height);
+      const src = canvas.toDataURL("image/png");
+      const crop = {id:region.id,src,w:canvas.width,h:canvas.height};
+      canvas.width = canvas.height = 1;
+      if (!src.startsWith("data:image/png;base64,")) throw new Error("画像生成エラー");
+      return crop;
+    }
+    async function loadPrintQuestion(result,roles,active) {
+      const problemId = result.id;
+      const {data:problem,error:problemError} = await client.from("math_problems")
+        .select("id, problem_set_id").eq("id",problemId).is("deleted_at",null).maybeSingle();
+      if (!active()) return null;
+      if (problemError || !problem || problem.problem_set_id !== result.set.id) throw new Error("大問を確認できません");
+      const {data:set,error:setError} = await client.from("math_problem_sets")
+        .select("id").eq("id",problem.problem_set_id).eq("status","registered").is("deleted_at",null).maybeSingle();
+      if (!active()) return null;
+      if (setError || !set) throw new Error("問題セットを確認できません");
+      const regions = await searchReadRows("math_problem_regions",
+        "id, source_file_id, page_number, crop_x, crop_y, crop_width, crop_height, display_order",
+        ["display_order","id"],query=>query.eq("problem_id",problemId));
+      if (!active()) return null;
+      const files = await searchReadByIds("math_source_files",
+        "id, problem_set_id, file_role, original_filename, storage_path, mime_type",
+        ["id"],"id",regions.map(region=>region.source_file_id),query=>query.eq("problem_set_id",problem.problem_set_id));
+      if (!active()) return null;
+      const fileMap = new Map(files.map(file=>[file.id,file]));
+      const groups = {problem:[],solution:[]};
+      const imageMap = new Map();
+      for (const region of regions) {
+        const file = fileMap.get(region.source_file_id);
+        // 所属や役割を確認できない場合、黙って部分印刷をしない。
+        if (!file || !["problem","solution"].includes(file.file_role)) throw new Error("元資料を確認できません");
+        if (!roles.includes(file.file_role)) continue;
+        if (!viewerCropGeometry(region) || !viewerImageSupported(file) || !file.storage_path) throw new Error("印刷できない画像範囲があります");
+        if (!imageMap.has(file.id)) {
+          const {data,error} = await client.storage.from("math-assets").createSignedUrl(file.storage_path,3600);
+          if (!active()) return null;
+          if (error || !data?.signedUrl) throw new Error("画像を取得できません");
+          imageMap.set(file.id,await readPrintImage(data.signedUrl));
+          if (!active()) return null;
+        }
+        groups[file.file_role].push(makePrintCrop(imageMap.get(file.id),region));
+      }
+      return groups;
+    }
+    function printWarnings(messages) {
+      const area = printUI("warnings");
+      area.replaceChildren();
+      area.hidden = !messages.length;
+      messages.forEach(message=>area.appendChild(printElement("p","",message)));
+    }
+    async function refreshPrint() {
+      if (!printOpen) return;
+      const request = ++printRequest;
+      printLoaded = false;
+      printLoadFailed = false;
+      printData = new Map();
+      document.body.classList.remove("math-print-ready");
+      printUI("submit").disabled = true;
+      printUI("paper").replaceChildren(printElement("div","math-print-empty","画像を読み込んでいます..."));
+      printUI("summary").textContent = "画像準備中";
+      printWarnings([]);
+      const active = ()=>printOpen && request===printRequest;
+      const mode = printChoice("mode");
+      const roles = mode==="both"?["problem","solution"]:[mode];
+      const results = printItems.slice();
+      const failures = [];
+      for (const result of results) {
+        try {
+          const groups = await loadPrintQuestion(result,roles,active);
+          if (!active()) return;
+          printData.set(result.id,groups);
+        } catch (_) {
+          if (!active()) return;
+          failures.push(printResultTitle(result)+"：画像の取得または切り抜きに失敗しました。再度開くか、対象を除外してください。");
+        }
+      }
+      if (!active()) return;
+      printLoaded = true;
+      printLoadFailed = failures.length>0;
+      if (printLoadFailed) {
+        printUI("paper").replaceChildren(printElement("div","math-print-empty","画像をすべて準備できなかったため印刷を中止しました。"));
+        printUI("summary").textContent = "画像準備に失敗";
+        printWarnings(failures);
+        return;
+      }
+      renderPrintPages();
+    }
+    function printCropSize(crop) {
+      const width = 186, maxHeight = 239.5;
+      const scale = Math.min(width/crop.w,maxHeight/crop.h);
+      return {w:crop.w*scale,h:crop.h*scale};
+    }
+    function paginatePrint(role,layout,warnings) {
+      const pages = [];
+      let page = null;
+      const newPage = ()=>{page={role,blocks:[],used:0};pages.push(page);};
+      printItems.forEach((result,index)=>{
+        const crops = printData.get(result.id)?.[role] || [];
+        if (!crops.length) {
+          warnings.push("第"+(index+1)+"問（"+printResultTitle(result)+"）："+(role==="problem"?"問題":"解答")+"画像が未登録のため省略します。");
+          return;
+        }
+        if (!page || (layout==="separate" && page.blocks.length)) newPage();
+        let block = null;
+        crops.forEach((crop,j)=>{
+          const size = printCropSize(crop);
+          const need = size.h + 1 + (block?0:9);
+          if (page.used + need > 250.000001) {newPage();block=null;}
+          if (!block) {
+            block = {result,index,part:j+1,crops:[]};
+            page.blocks.push(block);page.used += 9;
+          }
+          block.crops.push({crop,size});page.used += size.h+1;
+        });
+      });
+      return pages;
+    }
+    function renderPrintPages() {
+      if (!printOpen || !printLoaded || printLoadFailed) return;
+      const mode = printChoice("mode"), layout = printChoice("layout");
+      const roles = mode==="both"?["problem","solution"]:[mode];
+      const warnings = [];
+      const pages = roles.flatMap(role=>paginatePrint(role,layout,warnings));
+      const paper = printUI("paper");
+      paper.replaceChildren();
+      pages.forEach((page,index)=>{
+        const sheet = printElement("article","math-print-paper");sheet.dataset.role=page.role;
+        const top = printElement("div","math-print-paper-top");
+        top.append(printElement("strong","",page.role==="problem"?"数学　問題":"数学　解答・解説"));
+        sheet.appendChild(top);
+        const body = printElement("div","math-print-paper-body");
+        page.blocks.forEach(block=>{
+          const section = printElement("section","math-print-block");section.dataset.problemId=block.result.id;
+          const heading = printElement("div","math-print-block-title","第"+(block.index+1)+"問"+(block.part>1?"（続き）":""));
+          heading.appendChild(printElement("span","",printResultSource(block.result)+" ｜ "+printResultTitle(block.result)));
+          section.appendChild(heading);
+          block.crops.forEach(({crop,size})=>{
+            const img = printElement("img","math-print-crop");
+            img.src = crop.src;
+            img.alt = "切り抜き画像";
+            img.dataset.regionId = crop.id;
+            img.style.width = size.w+"mm"; img.style.height = size.h+"mm";
+            section.appendChild(img);
+          });
+          body.appendChild(section);
+        });
+        sheet.append(body,printElement("div","math-print-footer",(index+1)+" / "+pages.length));
+        paper.appendChild(sheet);
+      });
+      if (!pages.length) paper.appendChild(printElement("div","math-print-empty",printItems.length?"印刷できる画像がありません。":"問題を選択してください。"));
+      printWarnings(warnings);
+      printUI("summary").textContent = printItems.length+"題選択 ｜ A4 "+pages.length+"ページ ｜ "+({problem:"問題のみ",both:"問題＋解答",solution:"解答のみ"})[mode];
+      printUI("submit").disabled = !pages.length || printSubmitting;
+      document.body.classList.toggle("math-print-ready",pages.length>0);
+    }
+    searchUI("print-open").addEventListener("click",()=>openPrint([...printSelection.values()],searchUI("print-open"),true));
+    searchUI("print-clear").addEventListener("click",()=>{printSelection.clear();updatePrintSelection();});
+    searchUI("viewer-print").addEventListener("click",()=>{
+      const result = searchMatches.find(row=>row.id===searchViewerProblemId);
+      if (result) openPrint([result],searchUI("viewer-print"),false);
+    });
+    printUI("back").addEventListener("click",()=>closePrint());
+    document.querySelectorAll('input[name="math-print-mode"]').forEach(input=>input.addEventListener("change",refreshPrint));
+    document.querySelectorAll('input[name="math-print-layout"]').forEach(input=>input.addEventListener("change",renderPrintPages));
+    printUI("submit").addEventListener("click",async()=>{
+      if (!printOpen || !printLoaded || printLoadFailed || printSubmitting || printUI("submit").disabled) return;
+      const request = printRequest;
+      const imgs = [...printUI("paper").querySelectorAll(".math-print-crop")];
+      if (!imgs.length) return;
+      printSubmitting = true;
+      const submitToken = ++printSubmitToken;
+      printUI("submit").disabled = true;
+      try {
+        await Promise.all(imgs.map(img=>img.decode()));
+        // 順序・モード・画面が読み込み中に変わった場合は古い紙面を印刷しない。
+        if (printOpen && request===printRequest && imgs.every(img=>img.isConnected)) window.print();
+      } catch (_) {
+        if (printOpen && request===printRequest) alert("画像の準備に失敗したため印刷を中止しました。");
+      } finally {
+        if (submitToken===printSubmitToken) {
+          printSubmitting = false;
+          if (printOpen && printLoaded && !printLoadFailed) printUI("submit").disabled = !printUI("paper").querySelector(".math-print-crop");
+        }
+      }
+    });
 
     searchUI("submit").addEventListener("click", runProblemSearch);
     searchUI("clear").addEventListener("click", () => {
