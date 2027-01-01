@@ -869,20 +869,24 @@
             <p>登録済みの問題から、問題画像の切り抜き情報がある大問を分野の偏りを抑えて選びます。</p>
             <div class="today-controls">
               <fieldset class="today-count-choice" id="today-count-choice">
-                <legend>題数</legend>
+                <legend>題数または総演習時間</legend>
                 <label><input name="today-count" type="radio" value="1"> 1題</label>
                 <label><input name="today-count" type="radio" value="3" checked> 3題</label>
                 <label><input name="today-count" type="radio" value="5"> 5題</label>
+                <label><input name="today-count" type="radio" value="time-30"> 30分</label>
+                <label><input name="today-count" type="radio" value="time-60"> 60分</label>
+                <label><input name="today-count" type="radio" value="time-90"> 90分</label>
               </fieldset>
               <button type="button" id="today-select" class="primary-button">問題を選ぶ</button>
             </div>
-            <p><small>1日に何度でも選び直せます。同じ組に同一大問は入りません。演習履歴による選出はまだ使用していません。実画像は印刷時に読み込みます。</small></p>
+            <p><small>時間指定では基準目安時間が登録された大問から、指定時間を超えない範囲で最も近い組を選びます。1日に何度でも選び直せます。同じ組に同一大問は入りません。演習履歴による選出はまだ使用していません。実画像は印刷時に読み込みます。</small></p>
           </div>
           <div class="card">
             <div class="today-heading"><h2>選出結果<span id="today-selected-count"></span></h2>
               <button type="button" id="today-print" class="primary-button" disabled>選出した問題を印刷</button>
             </div>
-            <p id="today-status" role="status" aria-live="polite">題数を選んで「問題を選ぶ」を押してください。</p>
+            <p id="today-status" role="status" aria-live="polite">題数または時間を選んで「問題を選ぶ」を押してください。</p>
+            <p id="today-total-time" role="status" aria-live="polite" hidden></p>
             <div id="today-results"></div>
           </div>
         </section>
@@ -3309,12 +3313,25 @@
     let todayBusy = false;
     let todayPool = [];
     let todaySelected = [];
+    let todaySelectionChoice = {kind:"count",value:3};
     function todayStatus(message,error=false) {
       todayUI("status").textContent=message;
       todayUI("status").classList.toggle("error",error);
     }
-    function todayCount() {
-      return Number(document.querySelector('input[name="today-count"]:checked')?.value)||3;
+    function todayChoice() {
+      const raw=document.querySelector('input[name="today-count"]:checked')?.value;
+      return ["time-30","time-60","time-90"].includes(raw)
+        ? {kind:"time",value:Number(raw.slice(5))}
+        : {kind:"count",value:Number(raw)||3};
+    }
+    function todayMinutes(row) {
+      const raw=row.problem.baseline_minutes;
+      if(raw==null||raw===""||typeof raw==="boolean")return null;
+      const n=Number(raw);
+      return Number.isSafeInteger(n)&&n>0?n:null;
+    }
+    function todayKnownTotal(rows) {
+      return rows.reduce((sum,row)=>sum+(todayMinutes(row)||0),0);
     }
     function todayActive(request) {
       return request===todayRequest && document.getElementById("page-today").classList.contains("active");
@@ -3331,8 +3348,9 @@
       todayBusy=false;
       todayPool=[];
       todaySelected=[];
+      todaySelectionChoice={kind:"count",value:3};
       document.querySelector('input[name="today-count"][value="3"]').checked=true;
-      todayStatus("題数を選んで「問題を選ぶ」を押してください。");
+      todayStatus("題数または時間を選んで「問題を選ぶ」を押してください。");
       renderTodayResults();
     }
     async function readTodayCandidates(active) {
@@ -3419,6 +3437,54 @@
       }
       return selected;
     }
+    // 0/1ナップサック法：各時間に到達できる重複なしの組を保持し、上限以下の最大時間を選ぶ。
+    // 同じ時間の組は前回と異なる大問、異なる主分野・セット、偏りの少なさを優先する。
+    // 分野バランスは候補組の中での優先条件であり、厳密な全組合せ最適化ではない。
+    function chooseTodayByTime(pool,target,previous=[],random=Math.random) {
+      if(![30,60,90].includes(target))return [];
+      const candidates=[...new Map(pool.map(row=>[row.id,row])).values()].filter(row=>{
+        const time=todayMinutes(row);return time!==null&&time<=target;
+      });
+      for(let i=candidates.length-1;i>0;i--){
+        const j=Math.floor(random()*(i+1));
+        [candidates[i],candidates[j]]=[candidates[j],candidates[i]];
+      }
+      const oldIds=new Set(previous.map(row=>row.id));
+      const groupScore=rows=>{
+        const fields=new Set(rows.map(row=>row.problem.primary_field_id).filter(Boolean));
+        const sets=new Set(rows.map(row=>row.set.id));
+        return [previous.length&&rows.some(row=>!oldIds.has(row.id))?1:0,fields.size,sets.size,fields.size-rows.length];
+      };
+      const prefer=(left,right)=>{
+        if(!right)return true;
+        const a=groupScore(left),b=groupScore(right);
+        for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]>b[i];
+        return random()<0.5;
+      };
+      const best=Array(target+1).fill(null);best[0]=[];
+      for(const row of candidates){
+        const minutes=todayMinutes(row);
+        // 降順で更新することで、同一大問を同じ組に2回使わない。
+        for(let used=target;used>=minutes;used--){
+          if(!best[used-minutes])continue;
+          const next=[...best[used-minutes],row];
+          if(prefer(next,best[used]))best[used]=next;
+        }
+      }
+      for(let used=target;used>0;used--)if(best[used])return best[used];
+      return [];
+    }
+    function todayAlternatives(index) {
+      const ids=new Set(todaySelected.map(row=>row.id));
+      const available=todayPool.filter(row=>!ids.has(row.id));
+      if(todaySelectionChoice.kind!=="time")return available;
+      const remaining=todaySelected.filter((_,i)=>i!==index);
+      const budget=todaySelectionChoice.value-todayKnownTotal(remaining);
+      const fitting=available.filter(row=>todayMinutes(row)!==null&&todayMinutes(row)<=budget);
+      if(!fitting.length)return [];
+      const bestTime=Math.max(...fitting.map(todayMinutes));
+      return fitting.filter(row=>todayMinutes(row)===bestTime);
+    }
     function renderTodayResults() {
       const area=todayUI("results");area.replaceChildren();
       todayUI("selected-count").textContent=todaySelected.length?"（"+todaySelected.length+"題）":"";
@@ -3426,8 +3492,14 @@
       todayUI("select").disabled=todayBusy;
       todayUI("count-choice").disabled=todayBusy;
       todayUI("print").disabled=todayBusy||!todaySelected.length;
-      const selectedIds=new Set(todaySelected.map(row=>row.id));
-      const alternative=todayPool.some(row=>!selectedIds.has(row.id));
+      const total=todayUI("total-time");
+      const missing=todaySelected.filter(row=>todayMinutes(row)===null).length;
+      const known=todayKnownTotal(todaySelected);
+      total.hidden=!todaySelected.length;
+      total.textContent="合計基準目安："+known+"分"+(missing?"（時間未設定 "+missing+"題を除く）":"")+
+        (todaySelectionChoice.kind==="time"?" ／ 指定："+todaySelectionChoice.value+"分（残り "+(todaySelectionChoice.value-known)+"分）":"");
+      const alternatives=todaySelected.map((_,i)=>todayAlternatives(i).length>0);
+      const alternative=alternatives.some(Boolean);
       todaySelected.forEach((result,index)=>{
         const row=document.createElement("article");row.className="today-result";row.dataset.problemId=result.id;
         const badge=document.createElement("span");badge.className="today-result-number";badge.textContent=index+1;
@@ -3445,31 +3517,45 @@
         info.appendChild(reason);
         const swap=document.createElement("button");swap.className="secondary-button today-swap";swap.type="button";swap.textContent="入れ替え";
         swap.setAttribute("aria-label",(index+1)+"題目を入れ替え");
-        swap.disabled=todayBusy||!alternative;
+        swap.disabled=todayBusy||!alternatives[index];
+        if(!alternatives[index]&&todaySelectionChoice.kind==="time")swap.title="指定時間内に収まる別の大問がありません。";
         swap.addEventListener("click",()=>swapTodayQuestion(index));
         row.append(badge,info,swap);area.appendChild(row);
       });
       if(todaySelected.length&&!alternative&&!todayBusy){
         const p=document.createElement("p");p.className="today-reason";
-        p.textContent="現在の候補に入れ替え可能な別の大問がありません。問題を追加登録したら「選び直す」で再取得できます。";
+        p.textContent=(todaySelectionChoice.kind==="time"?"指定時間内に収まる入れ替え候補がありません。":"現在の候補に入れ替え可能な別の大問がありません。")+"問題を追加登録したら「選び直す」で再取得できます。";
         area.appendChild(p);
       }
     }
     async function selectTodayQuestions() {
       if(todayBusy)return;
-      const count=todayCount();
-      if(![1,3,5].includes(count))return;
+      const choice=todayChoice(),count=choice.value;
+      if(choice.kind==="time"?![30,60,90].includes(count):![1,3,5].includes(count))return;
       const request=++todayRequest;
       const previous=todaySelected.slice();
       todayBusy=true;renderTodayResults();todayStatus("登録済みの問題候補を読み込んでいます...");
       try{
         const candidates=await readTodayCandidates(()=>todayActive(request));
         if(!todayActive(request))return;
-        todayPool=candidates;
-        todaySelected=chooseTodayQuestions(todayPool,count,previous);
-        if(!todaySelected.length)todayStatus("選出できる問題がありません。登録済みで問題画像の切り抜き情報がある大問を追加してください。");
-        else if(todaySelected.length<count)todayStatus("候補は"+todayPool.length+"題です。重複させず"+todaySelected.length+"題を選出しました（希望："+count+"題）。");
-        else todayStatus("候補"+todayPool.length+"題から"+todaySelected.length+"題を選出しました。");
+        todaySelectionChoice=choice;
+        if(choice.kind==="time"){
+          const missing=candidates.filter(row=>todayMinutes(row)===null).length;
+          const tooLong=candidates.filter(row=>todayMinutes(row)!==null&&todayMinutes(row)>count).length;
+          todayPool=candidates.filter(row=>todayMinutes(row)!==null&&todayMinutes(row)<=count);
+          todaySelected=chooseTodayByTime(todayPool,count,previous);
+          const excluded=(missing||tooLong)?"（時間未設定・不正 "+missing+"題、1題で時間超過 "+tooLong+"題を除外）":"";
+          const total=todayKnownTotal(todaySelected);
+          if(!todaySelected.length)todayStatus("指定時間内に選出できる問題がありません。"+excluded);
+          else todayStatus("候補"+todayPool.length+"題から"+todaySelected.length+"題、合計"+total+"分を選出しました。"+
+            (total<count?"指定時間まで"+(count-total)+"分の余裕があります。":"指定時間に一致しています。")+excluded);
+        }else{
+          todayPool=candidates;
+          todaySelected=chooseTodayQuestions(todayPool,count,previous);
+          if(!todaySelected.length)todayStatus("選出できる問題がありません。登録済みで問題画像の切り抜き情報がある大問を追加してください。");
+          else if(todaySelected.length<count)todayStatus("候補は"+todayPool.length+"題です。重複させず"+todaySelected.length+"題を選出しました（希望："+count+"題）。");
+          else todayStatus("候補"+todayPool.length+"題から"+todaySelected.length+"題を選出しました。");
+        }
       }catch(error){
         if(todayActive(request))todayStatus(todaySelected.length?
           "候補を取得できませんでした。前回の選出結果を保持しています。":"候補を取得できませんでした。もう一度「問題を選ぶ」を押してください。",true);
@@ -3479,13 +3565,13 @@
     }
     function swapTodayQuestion(index) {
       if(todayBusy||!todaySelected[index])return;
-      const ids=new Set(todaySelected.map(row=>row.id));
       const remaining=todaySelected.filter((_,i)=>i!==index);
-      const alternative=pickTodayCandidate(todayPool.filter(row=>!ids.has(row.id)),remaining);
+      const alternative=pickTodayCandidate(todayAlternatives(index),remaining);
       if(!alternative){todayStatus("入れ替え可能な別の大問がありません。");return;}
       todaySelected[index]=alternative;
       renderTodayResults();
-      todayStatus((index+1)+"題目を入れ替えました。他の問題と順序は維持しています。");
+      todayStatus((index+1)+"題目を入れ替えました。他の問題と順序は維持しています。"+
+        (todaySelectionChoice.kind==="time"?" 合計"+todayKnownTotal(todaySelected)+"分／指定"+todaySelectionChoice.value+"分。":""));
       todayUI("results").querySelectorAll(".today-swap")[index]?.focus({preventScroll:true});
     }
     todayUI("select").addEventListener("click",selectTodayQuestions);
