@@ -517,6 +517,7 @@
     .teaching-import-section {margin:16px 0;}
     .teaching-import-section h3 {font-size:17px;margin-bottom:5px;}
     .teaching-import-row label {display:block;}
+    #math-import-history-raw {white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;}
     @media print {body.math-import-active > * {display:none!important;}}
     /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
     #search-edit-panel[hidden] { display:none!important; }
@@ -890,7 +891,7 @@
             <h2>教材研究・答案分析</h2>
             <p>登録済みの問題と解答例から、ChatGPTに手動で渡す教材研究用の分析資料を作成できます。</p>
             <button type="button" class="primary-button" data-open-page="search">解答例から教材研究：問題を選ぶ</button>
-            <p><small>問題検索結果または大問詳細の「解答例から教材研究」を押してください。「分析結果を確認」では教材研究JSONの確認・編集ができます。答案の取り込み・DB保存は今後の機能です。</small></p>
+            <p><small>問題検索結果または大問詳細の「解答例から教材研究」を押してください。「分析結果を確認」では教材研究JSONの確認・編集・保存と、同じ大問の保存済み履歴が閲覧できます。答案の取り込みは今後の機能です。</small></p>
           </div>
         </section>
 
@@ -1798,7 +1799,7 @@
           <button type="button" id="math-teaching-import" class="secondary-button" disabled>分析結果を確認</button>
           <p id="math-teaching-copy-status" role="status" aria-live="polite"></p>
           <p><small>PDF保存後に、ご自身で必要な資料をChatGPTへ添付し、依頼文を貼り付けてください。自動送信はしません。資料の利用条件を確認し、個人情報を含む資料は共有しないでください。</small></p>
-          <p><small>この段階では既存指導メモ・意味段落・答案・分析履歴を含めません。結果のJSONは別画面で確認できますがDBには保存しません。</small></p>
+          <p><small>この段階では既存指導メモ・意味段落・答案・分析履歴を含めません。結果のJSONは別画面で確認・編集し、ご自身で保存できます。</small></p>
         </div>
       </aside>
       <section class="math-print-preview">
@@ -1820,7 +1821,7 @@
     <div class="card">
       <h2>対象の大問</h2>
       <p id="math-import-target"></p>
-      <p><small>教材研究のJSON（Ver.1.0）を貼り付けてください。別の問題ID・分析種別・バージョンは取り込めません。この画面は確認用で、DBには一切保存しません。</small></p>
+      <p><small>教材研究のJSON（Ver.1.0）を貼り付けてください。別の問題ID・分析種別・バージョンは取り込めません。確認・編集後、ご自身が保存ボタンを押した場合だけ新しい教材研究を保存します。</small></p>
       <label for="math-import-raw">ChatGPTからのJSON</label>
       <textarea id="math-import-raw" rows="9" placeholder="JSONコードブロックをそのまま貼り付けできます" disabled></textarea>
       <div class="search-actions">
@@ -1828,6 +1829,18 @@
         <button type="button" id="math-import-template" class="secondary-button" disabled>形式例をコピー</button>
       </div>
       <p id="math-import-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="card" id="math-import-history">
+      <div class="math-print-tools">
+        <div><h2>この大問の教材研究履歴</h2><p id="math-import-history-status" role="status" aria-live="polite"></p></div>
+        <button type="button" id="math-import-history-refresh" class="secondary-button" disabled>履歴を再取得</button>
+      </div>
+      <div id="math-import-history-list"></div>
+      <div id="math-import-history-detail" hidden>
+        <div class="search-actions"><h3 id="math-import-history-title"></h3><button type="button" id="math-import-history-close" class="secondary-button">履歴詳細を閉じる</button></div>
+        <div id="math-import-history-body"></div>
+        <details id="math-import-history-raw-wrap"><summary>AI原本JSON（確認前）を見る</summary><pre id="math-import-history-raw"></pre></details>
+      </div>
     </div>
     <div id="math-import-review" class="card" hidden>
       <h2>内容の確認・修正</h2>
@@ -1842,8 +1855,10 @@
       <p id="math-import-review-status" role="status" aria-live="polite"></p>
     </div>
     <div id="math-import-output-panel" class="card" hidden>
-      <h2>確認済みJSON（端末保存用）</h2>
-      <p>まだDBには保存していません。次の段階やご自身の控えに使う場合、コピーまたはダウンロードしてください。</p>
+      <h2>確認済みJSON</h2>
+      <p>内容を確認したら新しい教材研究として保存できます。AI原本と確認済み結果は分けて保存します。恒久指導メモへの正式反映はまだ行いません。</p>
+      <button type="button" id="math-import-save" class="primary-button" disabled>新しい教材研究としてDBに保存</button>
+      <p id="math-import-save-status" role="status" aria-live="polite"></p>
       <textarea id="math-import-output" rows="12" readonly aria-label="確認済みJSON"></textarea>
       <div class="search-actions">
         <button type="button" id="math-import-copy" class="secondary-button">コピー</button>
@@ -3474,14 +3489,16 @@
     }
     function invalidateImportOutput() {
       importUI("output").value="";importUI("output-panel").hidden=true;importUI("output-status").textContent="";
+      importSave=null;importUI("save").disabled=true;importUI("save-status").textContent="";
     }
     function clearImportReview() {
+      importOriginal=null;
       importParsed=false;importUI("review").hidden=true;importUI("sections").replaceChildren();
       importUI("counts").textContent="";importUI("session").value="";importUI("summary").value="";
       importUI("review-status").textContent="";invalidateImportOutput();
     }
     function resetImportContent() {
-      clearImportReview();importTarget=null;importUI("raw").value="";importUI("raw").disabled=true;
+      clearImportReview();importTarget=null;resetImportSave();resetTeachingHistory();importUI("raw").value="";importUI("raw").disabled=true;
       importUI("target").textContent="";importUI("status").textContent="";importUI("parse").disabled=true;importUI("template").disabled=true;
     }
     function closeTeachingImport(restore=true) {
@@ -3509,10 +3526,14 @@
       importUI("target").textContent="対象を確認しています...";window.scrollTo(0,0);importUI("back").focus();
       const active=()=>importOpen&&request===importRequest;
       try{
+        const {data:userData,error:userError}=await client.auth.getUser();
+        if(!active())return;
+        if(userError||!userData?.user?.id)throw new Error("ログインを確認できません。");
         const target=await checkImportTarget(result,active);if(!active()||!target)return;
-        importTarget=target;importUI("target").textContent=printResultTitle(target)+" ｜ 問題ID："+target.id;
+        importTarget={...target,userId:userData.user.id};importUI("target").textContent=printResultTitle(target)+" ｜ 問題ID："+target.id;
         importUI("raw").disabled=false;importUI("parse").disabled=false;importUI("template").disabled=false;
         importUI("status").textContent="JSONを貼り付けてください。";
+        loadTeachingHistory();
       }catch(error){if(active())importUI("status").textContent=error.message;}
     }
     function importField(key,label,type,value) {
@@ -3530,7 +3551,7 @@
       control.dataset.field=key;control.value=value??"";wrap.appendChild(control);return wrap;
     }
     function renderImportReview(value) {
-      clearImportReview();importParsed=true;
+      clearImportReview();importParsed=true;importOriginal=value;
       importUI("session").value=value.session_name;importUI("summary").value=value.summary;
       importUI("counts").textContent=IMPORT_SECTIONS.map(s=>s.label+" "+value.data[s.key].length+"件").join(" ｜ ");
       const area=importUI("sections");
@@ -3586,33 +3607,40 @@
       }catch(_){if(importOpen&&request===importRequest)status.textContent="選択しました。Ctrl+C（Macは⌘+C）でコピーしてください。";}
     }
     importUI("back").addEventListener("click",()=>{
-      if(importUI("raw").value.trim()&&!confirm("入力・確認内容はこの画面を閉じると消えます。戻りますか？"))return;
+      if(importSave?.state==="saving")return;
+      if(importSave?.state==="unknown"){
+        if(!confirm("保存結果が未確認です。再試行は同じ要求IDで行えます。閉じた場合は履歴を確認してから新規保存してください。閉じますか？"))return;
+      }else if(importSave?.state!=="saved"&&importUI("raw").value.trim()&&!confirm("入力・確認内容はこの画面を閉じると消えます。戻りますか？"))return;
       closeTeachingImport();
     });
     importUI("raw").addEventListener("input",()=>{
+      if(importSave&&importSave.state!=="ready")return;
       clearImportReview();importUI("status").textContent="JSONを解析し直してください。";
     });
     importUI("parse").addEventListener("click",()=>{
-      if(!importTarget||!importOpen)return;
+      if(!importTarget||!importOpen||(importSave&&importSave.state!=="ready"))return;
       clearImportReview();
       try{
         const value=validateTeachingImport(parseTeachingJson(importUI("raw").value),importTarget.id);
         renderImportReview(value);importUI("status").textContent="JSON形式・対象ID・分析種別・バージョンを確認しました。下の内容をご確認ください。";
       }catch(error){importUI("status").textContent=error.message;}
     });
-    importUI("review").addEventListener("input",()=>{invalidateImportOutput();importUI("review-status").textContent="変更後に確認済みJSONを作成してください。";});
-    importUI("review").addEventListener("change",()=>{invalidateImportOutput();importUI("review-status").textContent="変更後に確認済みJSONを作成してください。";});
+    importUI("review").addEventListener("input",()=>{if(importSave&&importSave.state!=="ready")return;invalidateImportOutput();importUI("review-status").textContent="変更後に確認済みJSONを作成してください。";});
+    importUI("review").addEventListener("change",()=>{if(importSave&&importSave.state!=="ready")return;invalidateImportOutput();importUI("review-status").textContent="変更後に確認済みJSONを作成してください。";});
     importUI("confirm").addEventListener("click",()=>{
+      if(importSave&&importSave.state!=="ready")return;
       invalidateImportOutput();
       if(!importTarget||!importParsed||!importOpen)return;
       try{
-        importUI("output").value=JSON.stringify(readReviewedImport(),null,2);
+        const reviewed=readReviewedImport();
+        prepareImportSave(reviewed);
+        importUI("output").value=JSON.stringify(reviewed,null,2);
         importUI("output-panel").hidden=false;
         importUI("review-status").textContent="確認済みJSONを作成しました。DBには保存していません。";
       }catch(error){importUI("review-status").textContent=error.message;}
     });
     importUI("template").addEventListener("click",async()=>{
-      if(!importTarget)return;
+      if(!importTarget||(importSave&&importSave.state!=="ready"))return;
       const template=JSON.stringify(teachingImportTemplate(importTarget.id),null,2),request=importRequest;
       try{
         if(!navigator.clipboard?.writeText)throw new Error("clipboard");
@@ -3636,12 +3664,177 @@
         url=URL.createObjectURL(new Blob([text],{type:"application/json;charset=utf-8"}));
         link=document.createElement("a");link.href=url;link.download="math-teaching-reviewed-"+String(importTarget.id).replace(/[^a-zA-Z0-9_-]/g,"_")+".json";
         document.body.appendChild(link);link.click();
-        importUI("output-status").textContent="端末へのダウンロードを開始しました。DBには保存していません。";
+        importUI("output-status").textContent="端末へのダウンロードを開始しました。";
       }catch(_){importUI("output-status").textContent="ダウンロードできませんでした。JSONをコピーして端末に保存してください。";}
       finally{link?.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);}
     });
     searchUI("viewer-import").addEventListener("click",()=>openTeachingImport(searchViewerCurrent,searchUI("viewer-import")));
     teachingUI("import").addEventListener("click",()=>openTeachingImport(teachingTarget,teachingUI("import")));
+
+    /* ===== 教材研究：本人の明示保存と同一大問の確認済み履歴 ===== */
+    let importOriginal=null,importSave=null,historyRequest=0,historyDetailRequest=0;
+    const importActive=request=>importOpen&&request===importRequest;
+    function importUuid() {
+      if(crypto.randomUUID)return crypto.randomUUID();
+      const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+      const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+      return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
+    }
+    function jsonCanonical(value) {
+      if(Array.isArray(value))return value.map(jsonCanonical);
+      if(value&&typeof value==="object")return Object.fromEntries(Object.keys(value).sort().map(key=>[key,jsonCanonical(value[key])]));
+      return value;
+    }
+    function importJsonEqual(a,b) {return JSON.stringify(jsonCanonical(a))===JSON.stringify(jsonCanonical(b));}
+    function lockImportEditor(locked) {
+      importUI("raw").disabled=locked||!importTarget;
+      importUI("parse").disabled=locked||!importTarget;
+      importUI("template").disabled=locked||!importTarget;
+      importUI("review").querySelectorAll("input,textarea,select,button").forEach(node=>node.disabled=locked);
+    }
+    function resetImportSave() {
+      importOriginal=null;importSave=null;
+      importUI("save").disabled=true;importUI("save").textContent="新しい教材研究としてDBに保存";
+      importUI("save-status").textContent="";
+      importUI("back").disabled=false;
+      lockImportEditor(false);
+    }
+    function prepareImportSave(reviewed) {
+      if(!importOriginal||!importTarget)throw new Error("先に原本JSONを解析してください。");
+      importSave={requestId:importUuid(),raw:JSON.parse(JSON.stringify(importOriginal)),
+        reviewed:JSON.parse(JSON.stringify(reviewed)),problemId:importTarget.id,state:"ready"};
+      importUI("save").textContent="新しい教材研究としてDBに保存";
+      importUI("save").disabled=false;
+      importUI("save-status").textContent="保存するまではDBを変更しません。";
+    }
+    function clearHistoryDetail() {
+      historyDetailRequest++;importUI("history-detail").hidden=true;
+      importUI("history-title").textContent="";importUI("history-body").replaceChildren();
+      importUI("history-raw").textContent="";importUI("history-raw-wrap").open=false;
+    }
+    function resetTeachingHistory() {
+      historyRequest++;clearHistoryDetail();importUI("history-list").replaceChildren();
+      importUI("history-status").textContent="";importUI("history-refresh").disabled=true;
+    }
+    async function readTeachingSavedRows(problemId,id,active) {
+      const userId=importTarget?.userId;
+      if(!userId)throw new Error("ログインを確認できません。");
+      const [sessionResponse,importResponse]=await Promise.all([
+        client.from("math_analysis_sessions").select("id,user_id,problem_id,analysis_type,session_name,summary,status,created_at")
+          .eq("id",id).eq("problem_id",problemId).eq("user_id",userId).eq("analysis_type","teaching_research").eq("status","completed").maybeSingle(),
+        client.from("math_ai_analysis_imports").select("id,user_id,problem_id,analysis_session_id,analysis_type,schema_version,raw_json,reviewed_json,import_status,reviewed_at")
+          .eq("id",id).eq("analysis_session_id",id).eq("problem_id",problemId).eq("user_id",userId).eq("analysis_type","teaching_research").eq("import_status","reviewed").maybeSingle()
+      ]);
+      if(!active())return null;
+      const session=sessionResponse.data,record=importResponse.data;
+      if(sessionResponse.error||importResponse.error||!session||!record||
+        session.id!==id||record.id!==id||record.analysis_session_id!==id||session.problem_id!==problemId||record.problem_id!==problemId||
+        session.user_id!==userId||record.user_id!==userId||session.analysis_type!=="teaching_research"||record.analysis_type!=="teaching_research"||
+        session.status!=="completed"||record.import_status!=="reviewed"||record.schema_version!=="1.0")
+        throw new Error("保存された分析セッションを確認できません。");
+      validateTeachingImport(record.raw_json,problemId);
+      validateTeachingImport(record.reviewed_json,problemId,true);
+      if(session.session_name!==record.reviewed_json.session_name||session.summary!==record.reviewed_json.summary)
+        throw new Error("保存データの概要が一致しません。");
+      return {session,record};
+    }
+    async function loadTeachingHistory() {
+      if(!importOpen||!importTarget)return;
+      const request=++historyRequest,outer=importRequest,problemId=importTarget.id,userId=importTarget.userId;
+      const active=()=>importActive(outer)&&request===historyRequest&&importTarget?.id===problemId;
+      clearHistoryDetail();importUI("history-list").replaceChildren();importUI("history-refresh").disabled=true;
+      importUI("history-status").textContent="履歴を読み込んでいます...";
+      try{
+        const [sessions,imports]=await Promise.all([
+          searchReadRows("math_analysis_sessions","id,user_id,problem_id,analysis_type,session_name,summary,status,created_at",
+            ["created_at","id"],q=>q.eq("problem_id",problemId).eq("user_id",userId).eq("analysis_type","teaching_research").eq("status","completed")),
+          searchReadRows("math_ai_analysis_imports","id,user_id,problem_id,analysis_session_id,analysis_type,import_status,reviewed_at",
+            ["id"],q=>q.eq("problem_id",problemId).eq("user_id",userId).eq("analysis_type","teaching_research").eq("import_status","reviewed"))
+        ]);
+        if(!active())return;
+        // この保存機能が作成した同じIDのセッションと確認済みJSONの組だけを表示する。
+        const byId=new Map(imports.filter(row=>row.id===row.analysis_session_id&&row.problem_id===problemId).map(row=>[row.id,row]));
+        const rows=sessions.filter(row=>row.problem_id===problemId&&row.user_id===userId&&byId.get(row.id)?.user_id===userId)
+          .sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||""))||String(a.id).localeCompare(String(b.id)));
+        importUI("history-status").textContent=rows.length?rows.length+"件の保存済み教材研究":"この大問に保存済みの教材研究はありません。";
+        for(const row of rows){
+          const article=printElement("article","search-result teaching-history-row");
+          article.dataset.sessionId=row.id;
+          article.appendChild(printElement("h3","",row.session_name||"教材研究"));
+          const date=new Date(row.created_at);
+          article.appendChild(printElement("p","",Number.isNaN(date.getTime())?"日時未設定":date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})));
+          if(row.summary)article.appendChild(printElement("p","",row.summary));
+          const button=printElement("button","secondary-button","内容を見る");button.type="button";
+          button.addEventListener("click",()=>openTeachingHistory(row.id));article.appendChild(button);
+          importUI("history-list").appendChild(article);
+        }
+      }catch(_){if(active())importUI("history-status").textContent="履歴を取得できませんでした。再取得してください。";}
+      finally{if(active())importUI("history-refresh").disabled=false;}
+    }
+    async function openTeachingHistory(id) {
+      if(!importTarget||!importOpen)return;
+      clearHistoryDetail();const request=++historyDetailRequest,outer=importRequest,problemId=importTarget.id;
+      const active=()=>importActive(outer)&&request===historyDetailRequest&&importTarget?.id===problemId;
+      importUI("history-detail").hidden=false;importUI("history-title").textContent="内容を読み込んでいます...";
+      try{
+        const saved=await readTeachingSavedRows(problemId,id,active);if(!active()||!saved)return;
+        const {session,record}=saved,value=record.reviewed_json,body=importUI("history-body");
+        importUI("history-title").textContent=session.session_name;
+        body.replaceChildren(printElement("p","","確認済みの概要："+value.summary));
+        for(const section of IMPORT_SECTIONS){
+          body.appendChild(printElement("h4","",section.label+"（"+value.data[section.key].length+"件）"));
+          if(!value.data[section.key].length)body.appendChild(printElement("p","","採用なし"));
+          for(const item of value.data[section.key]){
+            const box=printElement("div","teaching-import-row");
+            if(!section.fields)box.appendChild(printElement("p","",item));
+            else{
+              for(const [key,label] of section.fields)box.appendChild(printElement("p","",label+"："+(item[key]===null?"全体":key==="importance"&&item[key]==="key"?"重要":key==="importance"&&item[key]==="normal"?"通常":String(item[key]))));
+              if(section.key==="memo_candidates")box.appendChild(printElement("p","","保存先（予定）："+(item.save_scope==="problem"?"大問の恒久指導メモ候補":"今回のセッションのみ")));
+            }
+            body.appendChild(box);
+          }
+        }
+        importUI("history-raw").textContent=JSON.stringify(record.raw_json,null,2);
+      }catch(_){if(active()){importUI("history-title").textContent="履歴の内容を確認できませんでした。";importUI("history-body").replaceChildren();importUI("history-raw").textContent="";}}
+    }
+    async function saveTeachingReview() {
+      if(!importOpen||!importTarget||!importSave||!["ready","unknown"].includes(importSave.state))return;
+      const attempt=importSave,outer=importRequest,active=()=>importActive(outer)&&importSave===attempt&&importTarget?.id===attempt.problemId;
+      if(attempt.state==="ready"&&!confirm("確認済みの内容を、この大問の新しい教材研究セッションとしてDBに保存しますか？\n恒久指導メモへの正式登録はまだ行いません。"))return;
+      attempt.state="saving";lockImportEditor(true);
+      importUI("save").disabled=true;importUI("back").disabled=true;importUI("save-status").textContent="保存処理中です...";
+      try{
+        // 専用関数は認証ユーザーの権限・既存RLSの下で2行を同時に保存する。
+        const {data:userData,error:userError}=await client.auth.getUser();
+        if(!active())return;
+        if(userError||userData?.user?.id!==importTarget.userId)throw new Error("ログインを確認できません。");
+        const {data,error}=await client.rpc("math_save_teaching_research",{
+          p_request_id:attempt.requestId,p_problem_id:attempt.problemId,p_raw_json:attempt.raw,p_reviewed_json:attempt.reviewed
+        });
+        if(!active())return;
+        if(error||data!==attempt.requestId)throw new Error("保存結果のIDを確認できません。");
+        // 応答だけで成功にせず、実際の2行と内容を読み直す。
+        const saved=await readTeachingSavedRows(attempt.problemId,attempt.requestId,active);
+        if(!active()||!saved)return;
+        if(saved.session.user_id!==userData.user.id||!importJsonEqual(saved.record.raw_json,attempt.raw)||
+          !importJsonEqual(saved.record.reviewed_json,attempt.reviewed))throw new Error("保存結果が一致しません。");
+        attempt.state="saved";
+        importUI("save").textContent="保存済み";importUI("save-status").textContent="新しい教材研究を保存しました。履歴から読み返せます。別の分析は画面を開き直してください。";
+        importUI("review-status").textContent="保存済みの確認内容です。";
+        await loadTeachingHistory();
+      }catch(_){
+        if(!active())return;
+        attempt.state="unknown";
+        importUI("save").textContent="同じ要求IDで再試行";
+        importUI("review-status").textContent="保存結果を確認できていません。";
+        importUI("save-status").textContent="保存結果を確認できませんでした。二重登録を避けるため、同じ要求IDで再試行してください。別の分析として作り直さず、履歴もご確認ください。";
+      }finally{
+        if(active()){importUI("back").disabled=false;importUI("save").disabled=attempt.state==="saved";}
+      }
+    }
+    importUI("save").addEventListener("click",saveTeachingReview);
+    importUI("history-refresh").addEventListener("click",loadTeachingHistory);
+    importUI("history-close").addEventListener("click",clearHistoryDetail);
 
     /* ===== 登録済み大問：検索から独立した編集（登録ウィザードは変更しない） ===== */
     const editUI = id => searchUI("edit-"+id);
