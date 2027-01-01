@@ -475,6 +475,9 @@
 <!-- 問題登録 -->
 <section id="page-register" class="page">
   <h1 class="page-title">問題登録</h1>
+  <p id="register-set-identity" role="status" style="margin:0 0 16px;">
+    新規登録（管理番号は①の保存後に表示されます）
+  </p>
 
   <div id="register-step-1" class="card">
 
@@ -1245,6 +1248,11 @@
     disabled
   >
     登録を完了する
+  </button>
+
+  <button type="button" id="register-new-set-button"
+    class="primary-button" style="display:none;">
+    新しい問題セットを登録
   </button>
 
 </div>
@@ -2020,7 +2028,11 @@ const resumeDraftButton =
 resumeDraftButton.addEventListener(
   "click",
   async () => {
+    resetRegistrationState();
     currentProblemSetId = draftData.id;
+    currentProblemSetCode = draftData.set_code;
+    currentProblemSetStatus = "draft";
+    updateRegistrationIdentity();
 
 　　// 下書きの問題セット基本情報を①の入力欄に復元
 document.getElementById("register-source-type").value =
@@ -2099,33 +2111,96 @@ if (
   
 }
     
-    document.querySelectorAll(".page")
-      .forEach(page => {
-        page.classList.remove("active");
-      });
-
-    document.getElementById("page-register")
-      .classList.add("active");
-
-    document.getElementById("register-step-1")
-      .style.display = "none";
-
-    document.getElementById("register-step-2")
-      .style.display = "block";
-
-    document.getElementById("register-step-3")
-      .style.display = "none";
-
-    window.scrollTo(0, 0);
+    showPage("register");
+    showRegistrationStep(2);
   }
 );
 }
     }
 
     let currentProblemSetId = null;
+    let currentProblemSetCode = null;
+    let currentProblemSetStatus = null;
 　　let currentProblemId = null;
 　　let pendingProblemRegion = null;
     let registrationWarnings = [];
+
+    const newSetButton = document.getElementById("register-new-set-button");
+
+    function updateRegistrationIdentity() {
+      const statusLabel = currentProblemSetStatus === "registered"
+        ? "登録済み" : "下書き";
+      document.getElementById("register-set-identity").textContent =
+        currentProblemSetId
+          ? "編集中：" + (currentProblemSetCode || "管理番号未設定") + "（" + statusLabel + "）"
+          : "新規登録（管理番号は①の保存後に表示されます）";
+      newSetButton.style.display = currentProblemSetStatus === "registered"
+        ? "inline-block" : "none";
+    }
+
+    function showRegistrationStep(step) {
+      for (let i = 1; i <= 5; i++) {
+        document.getElementById("register-step-" + i).style.display =
+          i === step ? "block" : "none";
+      }
+      window.scrollTo(0, 0);
+    }
+
+    // 画面と編集中IDだけをリセットする。DBやStorageにはアクセスしない。
+    function resetRegistrationState() {
+      currentProblemSetId = null;
+      currentProblemSetCode = null;
+      currentProblemSetStatus = null;
+      currentProblemId = null;
+      pendingProblemRegion = null;
+      registrationWarnings = [];
+
+      document.querySelectorAll("#register-step-1 input, #register-step-1 textarea")
+        .forEach(input => { input.value = ""; });
+      document.querySelectorAll("#register-step-1 select")
+        .forEach(select => { select.selectedIndex = 0; });
+      document.getElementById("register-faculty").replaceChildren(new Option("学部を選択してください", ""));
+      document.getElementById("register-department").replaceChildren(new Option("指定なし", ""));
+      for (const type of ["university", "faculty", "department"]) {
+        document.getElementById("add-" + type + "-area").style.display = "none";
+        document.getElementById(type + "-message").textContent = "";
+      }
+      updateRegisterFields();
+      updateAdmissionFields();
+      updateTargetFields();
+
+      for (const role of ["problem", "solution"]) {
+        document.getElementById(role + "-source-file").value = "";
+        document.getElementById(role + "-source-file-info").textContent =
+          "ファイルはまだ選択されていません。";
+        const uploadButton = document.getElementById(role + "-source-upload-button");
+        uploadButton.disabled = true;
+        uploadButton.textContent = "アップロード";
+      }
+
+      document.getElementById("split-file-role").value = "problem";
+      document.getElementById("major-problem-list").textContent = "大問はまだ作成されていません。";
+      document.getElementById("problem-split-pages").replaceChildren();
+      document.getElementById("problem-split-status").textContent = "問題資料を読み込みます。";
+      document.getElementById("problem-region-status").textContent = "問題画像上で範囲をドラッグしてください。";
+      document.getElementById("save-problem-region-button").disabled = true;
+      document.getElementById("problem-info-list").replaceChildren();
+      document.getElementById("problem-info-image-preview").replaceChildren();
+      document.getElementById("problem-info-editor").textContent =
+        "大問を選択すると、ここに情報入力欄を表示します。";
+      document.getElementById("register-step-5-summary").textContent = "登録内容を読み込んでいます...";
+      const finalButton = document.getElementById("register-final-submit-btn");
+      finalButton.disabled = true;
+      finalButton.textContent = "登録を完了する";
+      updateRegistrationIdentity();
+    }
+
+    newSetButton.addEventListener("click", () => {
+      if (currentProblemSetStatus !== "registered") return;
+      resetRegistrationState();
+      showPage("register");
+      showRegistrationStep(1);
+    });
 　　
 　　/* ===== ⑤ 確認・登録：基本情報の読み込み ===== */
 
@@ -2175,34 +2250,44 @@ submitButton.disabled = true;
 submitButton.textContent = "登録処理中...";
     
 　　// 問題セットの登録状態を更新
-const { error: registerError } = await client
+const { data: updatedSets, error: registerError } = await client
   .from("math_problem_sets")
   .update({
     status: "registered"
   })
-  .eq("id", currentProblemSetId);
+  .eq("id", currentProblemSetId)
+  .eq("status", "draft")
+  .select("id, set_code, status");
 
-if (registerError) {
+if (registerError || !Array.isArray(updatedSets) ||
+    updatedSets.length !== 1 || updatedSets[0].id !== currentProblemSetId ||
+    updatedSets[0].status !== "registered") {
   console.error("⑤ 最終登録エラー:", registerError);
 
   submitButton.disabled = false;
   submitButton.textContent = "登録を完了する";
 
-  alert("登録に失敗しました。もう一度お試しください。");
+  alert("登録に失敗しました。対象の問題セットを1件更新できませんでした。もう一度お試しください。");
   return;
 }
 
+currentProblemSetStatus = updatedSets[0].status;
+currentProblemSetCode = updatedSets[0].set_code;
+updateRegistrationIdentity();
 submitButton.disabled = true;
 submitButton.textContent = "登録済み";
     
 alert("問題セットの登録が完了しました。");
 
-// 確認画面を再読み込み
+// 確認画面とホームの下書き表示を再読み込み
 await loadRegistrationSummary();
+await loadHomeData();
     
   });
     
 async function loadRegistrationSummary() {
+  newSetButton.style.display = "none";
+  try {
   registrationWarnings = [];
 
 // 確認画面の読み込み中は登録ボタンを無効化
@@ -2245,7 +2330,9 @@ loadingSubmitButton.textContent = "確認情報を読み込み中...";
 
 
   
-  console.log("⑤ 確認・登録：問題セット情報", problemSet);
+  currentProblemSetStatus = problemSet.status;
+currentProblemSetCode = problemSet.set_code;
+console.log("⑤ 確認・登録：問題セット情報", problemSet);
 
   // 大学入試の詳細情報を取得
 let universityExamDetail = null;
@@ -2761,6 +2848,9 @@ if (problemSet.status === "registered") {
   finalSubmitButton.textContent = "登録できません";
 } 
 
+  } finally {
+    updateRegistrationIdentity();
+  }
 } // loadRegistrationSummary() の終了
     
 　　/* ===== 問題登録：大問一覧読み込み ===== */
@@ -5640,15 +5730,14 @@ if (sourceType === "大学入試") {
       math_total_score:
         scoreValue ? Number(scoreValue) : null,
       notes:
-        notes || null,
-      status: "draft"
+        notes || null
     };
 
 
     registerNextButton.disabled = true;
     registerNextButton.textContent = "保存中...";
 
-
+    try {
    // 既存の問題セットがあれば更新、なければ新規作成
 let saveQuery = client.from("math_problem_sets");
 
@@ -5658,14 +5747,12 @@ if (currentProblemSetId) {
     .eq("id", currentProblemSetId);
 } else {
   saveQuery = saveQuery
-    .insert(problemSetData);
+    .insert({ ...problemSetData, status: "draft" });
 }
 
 const { data, error } = await saveQuery
-  .select("id, set_code")
+  .select("id, set_code, status")
   .single();
-    registerNextButton.disabled = false;
-    registerNextButton.textContent = "次へ";
 
 
     if (error) {
@@ -5689,6 +5776,9 @@ console.log(
   data
 );
 currentProblemSetId = data.id;
+currentProblemSetCode = data.set_code;
+currentProblemSetStatus = data.status;
+updateRegistrationIdentity();
 
 /* ===== 大学入試の場合は専用情報も保存 ===== */
 
@@ -5902,18 +5992,22 @@ if (!targetError) {
   }
 }
 
+}  // 大学入試 if を閉じる
+
 alert(
-  "問題セットの下書きを保存しました。\n" +
+  (data.status === "registered"
+    ? "登録済みの問題セットを保存しました。\n"
+    : "問題セットの下書きを保存しました。\n") +
   "管理番号：" + data.set_code
 );
 
-/* STEP 1 → STEP 2 へ進む */
-document.getElementById("register-step-1").style.display = "none";
-document.getElementById("register-step-2").style.display = "block";
+/* STEP 1 → STEP 2 へ進む（出典種別を問わない） */
+showRegistrationStep(2);
 
-window.scrollTo(0, 0);
-  
-}  // 大学入試 if を閉じる
+    } finally {
+      registerNextButton.disabled = false;
+      registerNextButton.textContent = "次へ";
+    }
 
 }  // async () => { を閉じる
 
