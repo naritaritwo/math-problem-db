@@ -703,19 +703,23 @@
 
               <div class="stat">
                 演習済み
-                <span class="stat-number">―</span>
+                <span id="home-practiced-count" class="stat-number">―</span>
               </div>
 
               <div class="stat">
                 未演習
-                <span class="stat-number">―</span>
+                <span id="home-unpracticed-count" class="stat-number">―</span>
               </div>
             </div>
+            <p><small>本人の登録済み大問が対象です。完了した演習が1回以上ある大問を演習済みとして数えます。</small></p>
+            <button type="button" id="home-practice-refresh" class="secondary-button">演習状況を再読み込み</button>
+            <p id="home-practice-stats-status" role="status"></p>
           </div>
 
           <div class="card">
             <h2>最近使った問題</h2>
-            <p>まだ履歴はありません。</p>
+            <p><small>最新の完了演習順に、重複を除いた最大5題を表示します。</small></p>
+            <div id="home-recent-practice" aria-live="polite">読み込み前</div>
           </div>
 
           <div class="card">
@@ -2096,6 +2100,7 @@
       if (!canLeaveRegisteredEditor()||!canLeavePractice()) return;
       cancelTimerLaunch();
       if(practiceOpen)closePractice(false);
+      if (pageName !== "home") cancelHomePracticeStats();
       if (pageName !== "today") cancelTodayLoad();
       if (pageName !== "analysis") clearTeachingNoteSearch();
 
@@ -4906,7 +4911,10 @@
       practiceRows=[];practicePage=0;practiceUI("history").replaceChildren();practiceUI("history-status").textContent="";
       practiceUI("pagination").hidden=true;practiceUI("refresh").disabled=true;practiceUI("target").textContent="";
       resetPracticeForm();practiceUI("back").disabled=false;practiceUI("root").hidden=true;document.body.classList.remove("math-practice-active");
-      if(wasOpen&&restore){if(button?.isConnected)button.focus({preventScroll:true});window.scrollTo(0,scroll);}
+      if(wasOpen&&restore){
+        if(button?.isConnected)button.focus({preventScroll:true});window.scrollTo(0,scroll);
+        if(document.getElementById("page-home").classList.contains("active"))loadHomePracticeStats(button?.dataset.homePracticeId);
+      }
     }
     async function readPracticeTarget(result){
       const {data:userData,error:userError}=await client.auth.getUser(),userId=userData?.user?.id;
@@ -6156,6 +6164,86 @@ saveDepartmentButton.addEventListener(
   }
 );
     
+    /* ===== ホーム：登録済み大問と本人の完了演習状況（読み取り専用） ===== */
+    let homePracticeRequest=0;
+    const homePracticeCountIds=["problem-count","home-practiced-count","home-unpracticed-count"];
+    const homePracticeStatus=()=>document.getElementById("home-practice-stats-status");
+    const homeRecentPractice=()=>document.getElementById("home-recent-practice");
+    function cancelHomePracticeStats(){
+      homePracticeRequest++;
+      document.getElementById("home-practice-refresh").disabled=false;
+    }
+    function resetHomePracticeStats(){
+      cancelHomePracticeStats();
+      for(const id of homePracticeCountIds)document.getElementById(id).textContent="―";
+      homePracticeStatus().textContent="";
+      homeRecentPractice().textContent="読み込み前";
+    }
+    async function loadHomePracticeStats(restoreId){
+      const request=++homePracticeRequest,active=()=>request===homePracticeRequest;
+      const refresh=document.getElementById("home-practice-refresh");
+      for(const id of homePracticeCountIds)document.getElementById(id).textContent="―";
+      homePracticeStatus().textContent="演習状況を読み込んでいます...";
+      homeRecentPractice().textContent="読み込んでいます...";
+      refresh.disabled=true;
+      try{
+        const {data,error}=await client.auth.getUser(),userId=data?.user?.id;
+        if(!active())return;
+        if(error||!userId)throw new Error("本人を確認できません。");
+        const sets=await searchReadRows("math_problem_sets","id,user_id,set_code,year,source_type,status,deleted_at",["id"],
+          q=>q.eq("user_id",userId).eq("status","registered").is("deleted_at",null));
+        if(!active())return;
+        const setMap=new Map(sets.filter(s=>s.user_id===userId&&s.status==="registered"&&!s.deleted_at).map(s=>[s.id,s]));
+        const problems=await searchReadByIds("math_problems","id,user_id,problem_set_id,problem_code,order_no,original_label,deleted_at",
+          ["id"],"problem_set_id",[...setMap.keys()],q=>q.eq("user_id",userId).is("deleted_at",null));
+        if(!active())return;
+        const problemMap=new Map(problems.filter(p=>p.user_id===userId&&!p.deleted_at&&setMap.has(p.problem_set_id)).map(p=>[p.id,p]));
+        const rows=await searchReadByIds("math_practice_attempts","id,user_id,problem_id,status,deleted_at,finished_at,result,elapsed_seconds",
+          ["id"],"problem_id",[...problemMap.keys()],q=>q.eq("user_id",userId).eq("status","completed").is("deleted_at",null));
+        if(!active())return;
+        const attempts=rows.filter(r=>r.user_id===userId&&r.status==="completed"&&!r.deleted_at&&problemMap.has(r.problem_id));
+        const dateValue=r=>Number.isFinite(Date.parse(r.finished_at))?Date.parse(r.finished_at):-Infinity;
+        attempts.sort((a,b)=>dateValue(b)-dateValue(a)||String(a.id).localeCompare(String(b.id)));
+        const latest=new Map(),counts=new Map();
+        for(const row of attempts){
+          if(!latest.has(row.problem_id))latest.set(row.problem_id,row);
+          counts.set(row.problem_id,(counts.get(row.problem_id)||0)+1);
+        }
+        [problemMap.size,latest.size,problemMap.size-latest.size].forEach((value,i)=>{
+          document.getElementById(homePracticeCountIds[i]).textContent=String(value);
+        });
+        homeRecentPractice().replaceChildren();
+        if(!latest.size)homeRecentPractice().textContent="完了済みの演習記録はありません。";
+        for(const [id,row] of [...latest].slice(0,5)){
+          const problem=problemMap.get(id),set=setMap.get(problem.problem_set_id),target={id,problem,set};
+          const article=printElement("article","search-result");
+          article.dataset.homePracticeId=id;
+          const date=Number.isFinite(dateValue(row))?new Date(row.finished_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"終了日時未設定";
+          const time=row.elapsed_seconds,duration=Number.isInteger(time)&&time>=0?Math.floor(time/60)+"分"+time%60+"秒":"未設定";
+          article.append(printElement("h3","",printResultTitle(target)),
+            printElement("p","",[printResultSource(target),searchDataText(problem.problem_code),date+"（日本時間）"].join(" ｜ ")),
+            printElement("p","","最新結果："+searchDataText(row.result)+" ｜ 所要時間："+duration+" ｜ 完了回数："+counts.get(id)+"回"));
+          const button=printElement("button","secondary-button","演習記録・履歴");
+          button.type="button";button.dataset.homePracticeId=id;
+          button.addEventListener("click",()=>openPractice(target,button));
+          article.appendChild(button);homeRecentPractice().appendChild(article);
+        }
+        homePracticeStatus().textContent="完了演習 "+attempts.length+"回（"+latest.size+"題）";
+        if(restoreId){
+          refresh.disabled=false;
+          const button=[...homeRecentPractice().querySelectorAll("button")].find(b=>b.dataset.homePracticeId===restoreId);
+          (button||refresh).focus({preventScroll:true});
+        }
+      }catch(_){
+        if(active()){
+          for(const id of homePracticeCountIds)document.getElementById(id).textContent="―";
+          homePracticeStatus().textContent="演習状況を取得できませんでした。再読み込みしてください。";
+          homeRecentPractice().textContent="履歴を確認できませんでした。";
+        }
+      }finally{if(active())refresh.disabled=false;}
+    }
+    document.getElementById("home-practice-refresh").addEventListener("click",()=>loadHomePracticeStats());
+
     /* ===== ホーム：登録途中の問題セット一覧 ===== */
     const HOME_DRAFT_PAGE_SIZE = 10;
     let homeDraftRequest = 0;
@@ -6173,19 +6261,15 @@ saveDepartmentButton.addEventListener(
     async function loadHomeData(page = 0) {
       const request = ++homeDraftRequest;
       const area = document.getElementById("resume-draft-area");
-      const problemCount = document.getElementById("problem-count");
+      loadHomePracticeStats();
       area.textContent = "登録途中の問題セットを読み込んでいます...";
       try {
         const start = page * HOME_DRAFT_PAGE_SIZE;
-        const [problemCountResult, draftResult] = await Promise.all([
-          client.from("math_problems").select("*", {count:"exact", head:true}).is("deleted_at", null),
-          client.from("math_problem_sets").select(draftListColumns, {count:"exact"})
+        const draftResult = await client.from("math_problem_sets").select(draftListColumns, {count:"exact"})
             .eq("status", "draft").is("deleted_at", null)
             .order("created_at", {ascending:false}).order("id", {ascending:false})
-            .range(start, start + HOME_DRAFT_PAGE_SIZE - 1)
-        ]);
+            .range(start, start + HOME_DRAFT_PAGE_SIZE - 1);
         if (request !== homeDraftRequest) return;
-        problemCount.textContent = problemCountResult.error ? "!" : (problemCountResult.count ?? 0);
         const {data:drafts, error, count} = draftResult;
         if (error || !Array.isArray(drafts)) {
           renderHomeDraftError(page);
@@ -6258,6 +6342,7 @@ saveDepartmentButton.addEventListener(
     }
 
     function resetHomeDraftSession() {
+      resetHomePracticeStats();
       homeSessionVersion++;
       homeDraftRequest++;
       homeResumeBusy = false;
