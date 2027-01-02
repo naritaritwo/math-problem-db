@@ -905,6 +905,31 @@
               <p><small>原本画像を正本とし、検索用の文字情報を手動で入力・貼り付けします。原本と照合した場合だけ確認済みにしてください。文字の変更後は未確認になります。</small></p>
               <p id="search-text-status" role="status" aria-live="polite"></p>
               <fieldset id="search-text-fields" disabled>
+                <details id="search-text-ocr-details" style="margin-bottom:14px">
+                  <summary>ChatGPTで文字起こし（手動連携）</summary>
+                  <p><small>必要な原本PDFを端末に保存し、依頼文と一緒に自分でChatGPTへ渡してください。アプリは画像・テキストを外部へ送信しません。</small></p>
+                  <label for="search-text-ocr-target">文字起こしする対象</label>
+                  <select id="search-text-ocr-target">
+                    <option value="both">問題・解答の両方</option><option value="problem">問題のみ</option><option value="solution">解答のみ</option>
+                  </select>
+                  <div class="search-actions">
+                    <button type="button" id="search-text-ocr-pdf" class="secondary-button">原本PDFを準備</button>
+                    <button type="button" id="search-text-ocr-copy" class="secondary-button">依頼文をコピー</button>
+                  </div>
+                  <label for="search-text-ocr-prompt">文字起こし依頼文（対象ID付き）</label>
+                  <textarea id="search-text-ocr-prompt" rows="5" readonly></textarea>
+                  <p id="search-text-ocr-copy-status" role="status"></p>
+                  <label for="search-text-ocr-raw">ChatGPTからのJSON</label>
+                  <textarea id="search-text-ocr-raw" rows="6" maxlength="200000" placeholder="JSONコードブロックを貼り付け"></textarea>
+                  <button type="button" id="search-text-ocr-parse" class="secondary-button">内容を確認</button>
+                  <div id="search-text-ocr-preview" hidden>
+                    <p><small>文字起こしは未確認です。対象IDが一致しても、内容の正確さは本人が原本と照合してください。</small></p>
+                    <div id="search-text-ocr-warnings"></div>
+                    <div id="search-text-ocr-candidates"></div>
+                    <button type="button" id="search-text-ocr-apply" class="primary-button" disabled>選択した内容を入力欄へ反映</button>
+                  </div>
+                  <p id="search-text-ocr-status" role="status" aria-live="polite"></p>
+                </details>
                 <div class="search-actions"><strong>問題文</strong><button type="button" id="search-text-problem-image" class="secondary-button">問題画像を見る</button></div>
                 <label for="search-text-problem">問題文テキスト（5万文字まで）</label>
                 <textarea id="search-text-problem" rows="7" maxlength="50000"></textarea>
@@ -3039,7 +3064,7 @@
       printSelection.clear();
       updatePrintSelection();
     }
-    function openPrint(results, returnButton, basket) {
+    function openPrint(results, returnButton, basket, initialMode="problem") {
       if (!results.length) return;
       printItems = results.slice();
       printBasket = basket;
@@ -3048,7 +3073,8 @@
       printOpen = true;
       printUI("root").hidden = false;
       document.body.classList.add("math-print-active");
-      document.querySelector('input[name="math-print-mode"][value="problem"]').checked = true;
+      const mode=["problem","solution","both"].includes(initialMode)?initialMode:"problem";
+      document.querySelector('input[name="math-print-mode"][value="'+mode+'"]').checked = true;
       document.querySelector('input[name="math-print-layout"][value="packed"]').checked = true;
       renderPrintOrder();
       refreshPrint();
@@ -4243,7 +4269,7 @@
     }
     function canLeaveRegisteredEditor() {
       if (editSaving||textSaving) {alert("保存処理の完了をお待ちください。");return false;}
-      if(textDirty&&!confirm("未保存の検索用テキストがあります。変更を破棄して戻りますか？"))return false;
+      if((textDirty||ocrPending)&&!confirm("未保存または未反映の検索用テキストがあります。変更を破棄して戻りますか？"))return false;
       return !editDirty || confirm("未保存の大問情報があります。変更を破棄して戻りますか？");
     }
     function clearRegisteredEditFields() {
@@ -4498,6 +4524,7 @@
     }
     function closeProblemTextEditor(){
       textRequest++;textState=null;textDirty=false;textSaving=false;
+      resetTextOcr();
       textUI("panel").hidden=true;textUI("fields").disabled=true;textUI("save").disabled=true;
       textUI("reload").disabled=false;textUI("close").disabled=false;textStatus("");
       for(const role of TEXT_ROLES){
@@ -4565,7 +4592,7 @@
       textUI("reload").disabled=true;textStatus("検索用テキストを読み込んでいます...");
       try{
         const snapshot=await readProblemTextSnapshot(result);if(!active())return;
-        textState=snapshot;fillProblemText(snapshot);textUI("fields").disabled=false;textStatus("保存済みの情報です。");
+        textState=snapshot;fillProblemText(snapshot);refreshOcrPrompt();textUI("fields").disabled=false;textStatus("保存済みの情報です。");
       }catch(_){if(active())textStatus("テキストを取得できませんでした。再読込してください。",true);}
       finally{if(active())textUI("reload").disabled=false;}
     }
@@ -4616,6 +4643,120 @@
     textUI("close").addEventListener("click",()=>{if(canLeaveRegisteredEditor())closeRegisteredEditor();});
     textUI("reload").addEventListener("click",openProblemTextEditor);
     textUI("save").addEventListener("click",saveProblemTextEditor);
+
+    /* ===== 検索用テキスト：文字起こしの手動ChatGPT連携（自動通信・自動保存なし） ===== */
+    const ocrUI=id=>textUI("ocr-"+id);
+    let ocrCandidate=null,ocrPending=false;
+    function invalidateOcrPreview(){
+      ocrCandidate=null;ocrUI("preview").hidden=true;ocrUI("warnings").replaceChildren();
+      ocrUI("candidates").replaceChildren();ocrUI("apply").disabled=true;
+    }
+    function resetTextOcr(){
+      invalidateOcrPreview();ocrPending=false;
+      ocrUI("details").open=false;ocrUI("target").value="both";ocrUI("raw").value="";ocrUI("prompt").value="";
+      ocrUI("status").textContent="";ocrUI("copy-status").textContent="";
+    }
+    function ocrActive(){return !!textState&&!textSaving&&searchViewerOpen&&searchViewerProblemId===textState.result.id&&!textUI("panel").hidden;}
+    function ocrRoles(target){return target==="both"?["problem","solution"]:TEXT_ROLES.includes(target)?[target]:[];}
+    function refreshOcrPrompt(){
+      if(!textState)return;
+      const target=ocrUI("target").value,roles=ocrRoles(target);
+      if(!roles.length)return;
+      const template={schema_version:"1.0",analysis_type:"text_transcription",problem_id:textState.result.id,target,
+        problem_text:roles.includes("problem")?"問題文をここに文字起こし":null,
+        solution_text:roles.includes("solution")?"解答文をここに文字起こし":null,warnings:[]};
+      ocrUI("prompt").value=[
+        "添付した数学の原本資料のうち、指定した大問・対象だけを検索用の文字列にしてください。問題を解いたり内容を補ったりせず、見える文字・数式・小問番号を原本の順番で読み取ってください。",
+        "数式は読みやすいプレーンテキストやLaTeXの文字列表現で、変形や意味の補足はしないでください。読めない箇所は推測せず［判読不能］とし、warningsに箇所を記載してください。",
+        "添付されていない、または全体を判読できない対象はnullにし、他の大問・個人情報・画像データは含めないでください。",
+        "対象："+(target==="both"?"問題・解答":target==="problem"?"問題のみ":"解答のみ")+"。problem_id、schema_version、analysis_type、targetを変更せず、下の形式のJSONオブジェクト1個を出力してください。未指定の対象はnull、warningsは文字列の配列（なければ[]）です。各本文は5万文字以内。",
+        JSON.stringify(template,null,2)
+      ].join("\n\n");
+      ocrUI("copy-status").textContent="";
+    }
+    function validateOcrResult(value,problemId,target){
+      importObject(value,"文字起こしJSON",["schema_version","analysis_type","problem_id","target","problem_text","solution_text","warnings"]);
+      if(value.schema_version!=="1.0"||value.analysis_type!=="text_transcription")throw new Error("文字起こし用Ver.1.0のJSONを使用してください。");
+      if(value.problem_id!==problemId)throw new Error("大問IDが一致しません。現在の大問の文字起こし結果を使用してください。");
+      if(value.target!==target||!ocrRoles(target).length)throw new Error("文字起こし対象が一致しません。対象を選び直してください。");
+      for(const role of TEXT_ROLES){
+        const field=role+"_text",content=value[field];
+        if(content===null)continue;
+        if(!ocrRoles(target).includes(role))throw new Error("指定していない対象の文字起こしが含まれています。");
+        importText(content,role==="problem"?"問題文":"解答文",50000);
+        if(content.includes("\u0000"))throw new Error("使用できない文字が含まれています。");
+      }
+      if(!Array.isArray(value.warnings)||value.warnings.length>30)throw new Error("warningsは30件以内の配列にしてください。");
+      value.warnings.forEach((warning,i)=>importText(warning,"注意点"+(i+1),1000));
+      if(TEXT_ROLES.every(role=>value[role+"_text"]===null))throw new Error("取り込める文字起こしがありません。原本を確認してやり直してください。");
+      return value;
+    }
+    function renderOcrPreview(value){
+      ocrCandidate=value;
+      const warns=ocrUI("warnings"),area=ocrUI("candidates");
+      if(value.warnings.length){
+        warns.appendChild(printElement("strong","","AIからの注意点（原本確認が必要）"));
+        for(const warning of value.warnings)warns.appendChild(printElement("p","",warning));
+      }else warns.appendChild(printElement("p","","AIからの注意点：なし（正確さを保証するものではありません）"));
+      for(const role of TEXT_ROLES){
+        const content=value[role+"_text"],box=printElement("div","teaching-import-row");
+        box.appendChild(printElement("strong","",role==="problem"?"問題文候補":"解答文候補"));
+        if(content===null){box.appendChild(printElement("p","","対象外・判読不能（既存の入力欄を変更しません）"));area.appendChild(box);continue;}
+        const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.dataset.ocrRole=role;
+        label.append(check,document.createTextNode("この候補を採用する"));
+        const preview=printElement("pre","",content);preview.style.whiteSpace="pre-wrap";preview.style.overflowWrap="anywhere";preview.style.maxHeight="220px";preview.style.overflow="auto";
+        box.append(label,preview);area.appendChild(box);
+      }
+      ocrUI("preview").hidden=false;
+    }
+    ocrUI("target").addEventListener("change",()=>{
+      if(!ocrActive())return;invalidateOcrPreview();refreshOcrPrompt();ocrPending=!!ocrUI("raw").value.trim();
+      ocrUI("status").textContent=ocrPending?"対象が変わりました。JSONを確認し直してください。":"";
+    });
+    ocrUI("pdf").addEventListener("click",()=>{
+      if(!ocrActive()||printOpen)return;
+      openPrint([textState.result],ocrUI("pdf"),false,ocrUI("target").value);
+    });
+    ocrUI("copy").addEventListener("click",async()=>{
+      if(!ocrActive())return;
+      const request=textRequest,control=ocrUI("prompt");
+      control.focus();control.select();
+      try{
+        if(!navigator.clipboard?.writeText)throw new Error("clipboard");
+        await navigator.clipboard.writeText(control.value);
+        if(request===textRequest&&ocrActive())ocrUI("copy-status").textContent="依頼文をコピーしました。";
+      }catch(_){if(request===textRequest&&ocrActive())ocrUI("copy-status").textContent="依頼文を選択しました。Ctrl+C（Macは⌘+C）でコピーしてください。";}
+    });
+    ocrUI("raw").addEventListener("input",()=>{
+      if(!ocrActive())return;
+      invalidateOcrPreview();ocrPending=!!ocrUI("raw").value.trim();ocrUI("status").textContent=ocrPending?"内容を確認してください。":"";
+    });
+    ocrUI("parse").addEventListener("click",()=>{
+      if(!ocrActive())return;invalidateOcrPreview();
+      try{
+        const value=validateOcrResult(parseTeachingJson(ocrUI("raw").value),textState.result.id,ocrUI("target").value);
+        renderOcrPreview(value);ocrPending=true;ocrUI("status").textContent="採用したい候補にチェックを付けてください。まだ入力欄・DBは変更していません。";
+      }catch(error){ocrUI("status").textContent=error.message;}
+    });
+    ocrUI("candidates").addEventListener("change",()=>{
+      ocrUI("apply").disabled=!ocrCandidate||!ocrUI("candidates").querySelector("input:checked");
+    });
+    ocrUI("apply").addEventListener("click",()=>{
+      if(!ocrActive()||!ocrCandidate)return;
+      const roles=[...ocrUI("candidates").querySelectorAll("input:checked")].map(node=>node.dataset.ocrRole)
+        .filter(role=>TEXT_ROLES.includes(role)&&typeof ocrCandidate[role+"_text"]==="string");
+      if(!roles.length)return;
+      if(roles.some(role=>textUI(role).value.trim()&&textUI(role).value!==textDisplay(ocrCandidate[role+"_text"]))&&
+        !confirm("選択した候補で入力済みの検索用テキストを置き換えます。DBへの保存はまだ行いません。反映しますか？"))return;
+      for(const role of roles){
+        const value=textDisplay(ocrCandidate[role+"_text"]);
+        if(textUI(role).value===value)continue;
+        textUI(role).value=value;textUI(role+"-confirmed").checked=false;textUI(role+"-confirmed").disabled=false;
+      }
+      markProblemTextDirty();ocrPending=false;
+      ocrUI("candidates").querySelectorAll("input:checked").forEach(node=>node.checked=false);ocrUI("apply").disabled=true;
+      ocrUI("status").textContent="選択した候補を入力欄に反映しました。原本を見ながら修正・確認し、保存してください。";
+    });
 
     /* ===== 今日の問題：履歴に依存しない登録済み大問の選出 ===== */
     const todayUI = id=>document.getElementById("today-"+id);
