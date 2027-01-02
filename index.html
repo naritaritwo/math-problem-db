@@ -2021,7 +2021,7 @@
       <h1>演習記録・履歴</h1>
       <button type="button" id="math-practice-back" class="secondary-button">← 元の画面へ戻る</button>
     </header>
-    <div class="card">
+    <div class="card" id="math-practice-main-card">
       <h2>対象の大問</h2>
       <p id="math-practice-target"></p>
       <p><small>自分が解いた大問の記録です。タイマーまたは手入力で記録できます。</small></p>
@@ -2080,7 +2080,7 @@
       <p id="math-practice-status" role="status" aria-live="polite"></p>
       </div>
     </div>
-    <div class="card">
+    <div class="card" id="math-practice-history-card">
       <div class="math-print-tools">
         <div><h2>この大問の演習履歴</h2><p id="math-practice-history-status" role="status" aria-live="polite"></p></div>
         <button type="button" id="math-practice-refresh" class="secondary-button" disabled>履歴を再取得</button>
@@ -2093,6 +2093,24 @@
         <button type="button" id="math-practice-next" class="secondary-button">次のページ</button>
       </div>
     </div>
+    <section id="math-practice-answer-panel" class="card" hidden>
+      <div class="search-actions">
+        <button type="button" id="math-practice-answer-back" class="secondary-button">← 演習履歴へ戻る</button>
+        <button type="button" id="math-practice-answer-refresh" class="secondary-button">答案画像を再取得</button>
+      </div>
+      <h2>自分の答案画像</h2>
+      <p id="math-practice-answer-target"></p>
+      <p><small>この完了済み演習に複数枚追加できます。JPEG・PNG・WebP、1枚50MiB以下、1回10枚まで。生徒の答案・氏名など個人情報を含む画像はここに登録しないでください。画像は非公開の保存領域に登録され、既存画像を上書きしません。</small></p>
+      <label>答案画像を選択<input type="file" id="math-practice-answer-file" accept="image/jpeg,image/png,image/webp" multiple disabled></label>
+      <p id="math-practice-answer-selection" role="status"></p>
+      <div class="search-actions">
+        <button type="button" id="math-practice-answer-upload" class="primary-button" disabled>選択した画像を追加</button>
+        <button type="button" id="math-practice-answer-abandon" class="secondary-button" hidden>残りの登録を中止</button>
+      </div>
+      <p id="math-practice-answer-status" role="status" aria-live="polite"></p>
+      <h3>登録済み答案画像</h3><div id="math-practice-answer-list"></div>
+      <div id="math-practice-answer-preview" aria-live="polite"></div>
+    </section>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -4935,6 +4953,8 @@
       practiceUI("save").textContent="演習結果を記録";practiceUI("new").hidden=true;practiceUI("status").textContent="";
     }
     function canLeavePractice(){
+      if(answerBusy){alert("答案画像の登録・取得処理が完了するまでお待ちください。");return false;}
+      if(!canLeaveAnswerPanel())return false;
       if(practiceAttempt?.state==="saving"||timerBusy){alert("演習記録の保存完了をお待ちください。");return false;}
       if(timerPending&&!confirm("タイマーの操作結果が未確認です。終了せずに戻りますか？ 再開時に状態を再取得してください。"))return false;
       if(timerEvaluationDirty&&!confirm("未保存の結果入力を破棄しますか？ タイマーの一時停止状態は維持します。"))return false;
@@ -4946,6 +4966,7 @@
       const wasOpen=practiceOpen,button=practiceReturn,scroll=practiceScroll;
       practiceRequest++;practiceHistoryRequest++;practiceOpen=false;practiceTarget=null;practiceReturn=null;
       resetPracticeTimer();
+      resetAnswerPanel(false);
       practiceRows=[];practicePage=0;practiceUI("history").replaceChildren();practiceUI("history-status").textContent="";
       practiceUI("pagination").hidden=true;practiceUI("refresh").disabled=true;practiceUI("target").textContent="";
       resetPracticeForm();practiceUI("back").disabled=false;practiceUI("root").hidden=true;document.body.classList.remove("math-practice-active");
@@ -5090,6 +5111,8 @@
           printElement("p","",["所要時間："+duration,"結果："+searchDataText(row.result),"自己評価："+searchDataText(row.self_rating)].join(" ｜ ")),
           printElement("p","",["ヒント："+(row.hint_viewed?"見た":"見ていない"),"解答："+(row.solution_viewed?"見た":"見ていない")].join(" ｜ ")));
         if(row.notes){const note=printElement("p","",row.notes);note.style.whiteSpace="pre-wrap";note.style.overflowWrap="anywhere";article.appendChild(note);}
+        const answerButton=printElement("button","secondary-button","答案画像を登録・閲覧");
+        answerButton.type="button";answerButton.addEventListener("click",()=>openAnswerPanel(row,answerButton));article.appendChild(answerButton);
         area.appendChild(article);
       }
     }
@@ -5102,6 +5125,202 @@
     practiceUI("prev").addEventListener("click",()=>{practicePage--;renderPracticeHistory();});
     practiceUI("next").addEventListener("click",()=>{practicePage++;renderPracticeHistory();});
     searchUI("viewer-practice").addEventListener("click",()=>openPractice(searchViewerCurrent,searchUI("viewer-practice")));
+
+    /* ===== 完了済み演習に本人の答案画像を追加（既存行・ファイルの変更なし） ===== */
+    const answerUI=id=>practiceUI("answer-"+id);
+    const ANSWER_COLUMNS="id,practice_attempt_id,storage_path,original_filename,mime_type,file_size_bytes,page_number,display_order,created_at";
+    const ANSWER_TYPES={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
+    const ANSWER_LIMIT=50*1024*1024;
+    let answerTarget=null,answerRows=[],answerBatch=null,answerBusy=false,answerReady=false,answerRequest=0,answerPreviewRequest=0,answerReturn=null;
+    function answerPrefix(target){return target.userId+"/practice-answers/"+target.attemptId+"/";}
+    function answerPathAllowed(row,target){
+      if(row.practice_attempt_id!==target.attemptId||typeof row.storage_path!=="string"||!row.storage_path.startsWith(answerPrefix(target)))return false;
+      const name=row.storage_path.slice(answerPrefix(target).length);
+      return /^[a-zA-Z0-9_-]+\.(jpg|png|webp)$/.test(name)&&Object.hasOwn(ANSWER_TYPES,row.mime_type)&&name.endsWith("."+ANSWER_TYPES[row.mime_type]);
+    }
+    function answerActive(request,target){return practiceOpen&&request===answerRequest&&answerTarget===target;}
+    function clearAnswerPreview(){answerPreviewRequest++;answerUI("preview").replaceChildren();}
+    function answerSelectionValid(files){
+      return files.length>0&&files.length<=10&&files.every(f=>Object.hasOwn(ANSWER_TYPES,f.type)&&f.size>0&&f.size<=ANSWER_LIMIT&&f.name.length<=255&&!f.name.includes("\u0000"));
+    }
+    function syncAnswerControls(){
+      const files=[...answerUI("file").files];
+      answerUI("back").disabled=answerBusy;practiceUI("back").disabled=answerBusy;
+      answerUI("refresh").disabled=answerBusy||!!answerBatch;
+      answerUI("file").disabled=answerBusy||!answerReady||!!answerBatch;
+      answerUI("upload").disabled=answerBusy||!answerReady||(!answerBatch&&!answerSelectionValid(files));
+      answerUI("upload").textContent=answerBatch?"同じ要求IDで残りを再試行":"選択した画像を追加";
+      answerUI("abandon").hidden=!answerBatch;answerUI("abandon").disabled=answerBusy;
+      answerUI("list").querySelectorAll("button").forEach(b=>b.disabled=answerBusy||!answerReady);
+      if(answerBatch)answerUI("selection").textContent="今回 "+answerBatch.filter(x=>x.done).length+" / "+answerBatch.length+"枚の保存確認済み";
+      else answerUI("selection").textContent=files.length?(answerSelectionValid(files)?files.length+"枚を選択":"JPEG・PNG・WebPの50MiB以下（最大10枚）を選んでください。"):"";
+    }
+    function canLeaveAnswerPanel(){
+      if(!answerTarget)return true;
+      if(answerBatch)return confirm("未確認または未登録の答案画像があります。同じ要求IDで再試行できます。閉じる場合は登録済み一覧を再確認し、すぐに同じ画像を追加しないでください。閉じますか？");
+      return !answerUI("file").files.length||confirm("選択した未登録の画像を破棄しますか？");
+    }
+    function resetAnswerPanel(restore=true){
+      const button=answerReturn;
+      answerRequest++;clearAnswerPreview();answerTarget=null;answerRows=[];answerBatch=null;answerBusy=false;answerReady=false;answerReturn=null;
+      answerUI("file").value="";answerUI("target").textContent="";answerUI("status").textContent="";answerUI("selection").textContent="";answerUI("list").replaceChildren();
+      answerUI("panel").hidden=true;practiceUI("main-card").hidden=false;practiceUI("history-card").hidden=false;syncAnswerControls();
+      if(restore&&button?.isConnected)button.focus({preventScroll:true});
+    }
+    async function verifyAnswerAttempt(target){
+      const fresh=await readPracticeTarget(target);
+      if(fresh.userId!==target.userId||fresh.id!==target.id)throw Error("対象大問が一致しません。");
+      const {data,error}=await client.from("math_practice_attempts").select("id,user_id,problem_id,status,deleted_at")
+        .eq("id",target.attemptId).eq("problem_id",target.id).eq("user_id",target.userId).eq("status","completed").is("deleted_at",null).maybeSingle();
+      if(error||!data||data.id!==target.attemptId||data.user_id!==target.userId||data.problem_id!==target.id||data.status!=="completed"||data.deleted_at)throw Error("対象の完了演習を確認できません。");
+    }
+    async function readAnswerRows(target){
+      const rows=await searchReadRows("math_practice_answer_assets",ANSWER_COLUMNS,["display_order","id"],q=>q.eq("practice_attempt_id",target.attemptId));
+      if(rows.some(row=>row.practice_attempt_id!==target.attemptId))throw Error("答案の所属を確認できません。");
+      return rows;
+    }
+    function renderAnswerRows(){
+      const area=answerUI("list");area.replaceChildren();
+      if(!answerRows.length){area.textContent="登録済み答案画像はありません。";return;}
+      for(const row of answerRows){
+        const article=printElement("article","search-result");article.dataset.answerId=row.id;
+        article.append(printElement("h3","", "ページ "+searchDataText(row.page_number)+" ｜ "+searchDataText(row.original_filename)),
+          printElement("p","",searchDataText(row.mime_type)+" ｜ "+(Number.isSafeInteger(Number(row.file_size_bytes))&&row.file_size_bytes!=null?(Number(row.file_size_bytes)/1024/1024).toFixed(2)+" MiB":"容量未設定")));
+        if(answerPathAllowed(row,answerTarget)){
+          const b=printElement("button","secondary-button","画像を表示");b.type="button";b.addEventListener("click",()=>showAnswerImage(row));article.appendChild(b);
+        }else article.appendChild(printElement("p","","この保存先・画像形式は安全に確認できないため表示しません。"));
+        area.appendChild(article);
+      }
+      syncAnswerControls();
+    }
+    async function openAnswerPanel(row,button){
+      if(!practiceOpen||!practiceTarget||answerTarget||timerBusy||practiceAttempt?.state==="saving")return;
+      if(row.status!=="completed"||row.deleted_at||row.user_id!==practiceTarget.userId||row.problem_id!==practiceTarget.id)return;
+      if(!/^[a-zA-Z0-9_-]+$/.test(row.id)||!/^[a-zA-Z0-9_-]+$/.test(practiceTarget.userId))return;
+      answerTarget={...practiceTarget,attemptId:row.id,finishedAt:row.finished_at};answerReturn=button;
+      practiceUI("main-card").hidden=true;practiceUI("history-card").hidden=true;answerUI("panel").hidden=false;
+      answerUI("target").textContent=printResultTitle(answerTarget)+" ｜ 演習終了："+new Date(row.finished_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
+      window.scrollTo(0,0);answerUI("back").focus();await refreshAnswerRows();
+    }
+    async function refreshAnswerRows(){
+      if(!answerTarget||answerBusy||answerBatch)return;
+      const target=answerTarget,request=++answerRequest;const active=()=>answerActive(request,target);
+      answerBusy=true;answerReady=false;answerRows=[];clearAnswerPreview();answerUI("list").replaceChildren();
+      answerUI("status").textContent="答案画像の登録状況を読み込んでいます...";syncAnswerControls();
+      try{
+        await verifyAnswerAttempt(target);if(!active())return;
+        const rows=await readAnswerRows(target);if(!active())return;
+        answerRows=rows;answerReady=true;renderAnswerRows();answerUI("status").textContent="登録済み "+rows.length+"枚";
+      }catch(_){if(active())answerUI("status").textContent="対象の演習または答案画像を確認できませんでした。再取得してください。";}
+      finally{if(active()){answerBusy=false;syncAnswerControls();}}
+    }
+    async function showAnswerImage(row){
+      if(!answerReady||answerBusy||!answerTarget||!answerRows.includes(row)||!answerPathAllowed(row,answerTarget))return;
+      const target=answerTarget,outer=answerRequest,request=++answerPreviewRequest;
+      const active=()=>answerActive(outer,target)&&request===answerPreviewRequest;
+      answerUI("preview").textContent="画像を読み込んでいます...";
+      try{
+        await verifyAnswerAttempt(target);if(!active())return;
+        const {data:current,error:readError}=await client.from("math_practice_answer_assets").select(ANSWER_COLUMNS)
+          .eq("id",row.id).eq("practice_attempt_id",target.attemptId).maybeSingle();
+        if(!active())return;
+        if(readError||!current||current.storage_path!==row.storage_path||!answerPathAllowed(current,target))throw Error("答案を確認できません。");
+        const {data,error}=await client.storage.from("math-assets").createSignedUrl(row.storage_path,60);
+        if(!active())return;
+        if(error||typeof data?.signedUrl!=="string"||!data.signedUrl)throw Error("画像を取得できません。");
+        const img=document.createElement("img");img.alt=row.original_filename;img.style.maxWidth="100%";img.style.height="auto";img.referrerPolicy="no-referrer";
+        img.addEventListener("error",()=>{if(active())answerUI("preview").textContent="画像を表示できませんでした。もう一度「画像を表示」を押してください。";});
+        const close=printElement("button","secondary-button","画像を閉じる");close.type="button";close.addEventListener("click",clearAnswerPreview);
+        answerUI("preview").replaceChildren(printElement("p","",row.original_filename),close,img);img.src=data.signedUrl;
+      }catch(_){if(active())answerUI("preview").textContent="答案画像を取得できませんでした。";}
+    }
+    function answerMetadataMatches(row,payload){
+      return row&&["id","practice_attempt_id","storage_path","original_filename","mime_type","page_number","display_order"].every(k=>row[k]===payload[k])&&
+        row.file_size_bytes!=null&&Number(row.file_size_bytes)===payload.file_size_bytes;
+    }
+    async function readAnswerAsset(payload){
+      const {data,error}=await client.from("math_practice_answer_assets").select(ANSWER_COLUMNS)
+        .eq("id",payload.id).eq("practice_attempt_id",payload.practice_attempt_id).maybeSingle();
+      if(error)throw Error("答案画像の登録結果を確認できません。");return data;
+    }
+    async function uploadedAnswerExists(payload){
+      const slash=payload.storage_path.lastIndexOf("/"),name=payload.storage_path.slice(slash+1);
+      const {data,error}=await client.storage.from("math-assets").list(payload.storage_path.slice(0,slash),{limit:10,search:name});
+      if(error||!Array.isArray(data))throw Error("画像のアップロード結果を確認できません。");
+      const row=data.find(x=>x.name===name);
+      if(!row)return false;
+      if(Number(row.metadata?.size)!==payload.file_size_bytes||row.metadata?.mimetype!==payload.mime_type)throw Error("保存された画像情報が一致しません。");
+      return true;
+    }
+    async function appendAnswerImages(){
+      if(answerBusy||!answerReady||!answerTarget)return;
+      const target=answerTarget,request=++answerRequest,active=()=>answerActive(request,target);
+      if(!answerBatch){
+        const files=[...answerUI("file").files];
+        if(!answerSelectionValid(files)){syncAnswerControls();return;}
+        if(!confirm("本人のこの演習履歴に答案画像を"+files.length+"枚追加しますか？"))return;
+        // IDはファイルごとに固定し、応答不明後も上書きや別IDでの再登録をしない。
+        answerBatch=files.map(file=>({file,id:importUuid(),payload:null,uploaded:false,attempted:false,done:false}));
+      }
+      answerBusy=true;clearAnswerPreview();syncAnswerControls();answerUI("status").textContent="答案画像を登録しています...";
+      try{
+        await verifyAnswerAttempt(target);if(!active())return;
+        const current=await readAnswerRows(target);if(!active())return;
+        let order=current.reduce((n,r)=>Number.isInteger(r.display_order)?Math.max(n,r.display_order):n,-1)+1;
+        let page=current.reduce((n,r)=>Number.isInteger(r.page_number)?Math.max(n,r.page_number):n,0)+1;
+        for(const entry of answerBatch){
+          if(entry.done)continue;
+          await verifyAnswerAttempt(target);if(!active())return;
+          if(!entry.payload){
+            if(order>2147483647||page>2147483647)throw Error("画像の順序番号を設定できません。");
+            entry.payload={id:entry.id,practice_attempt_id:target.attemptId,storage_path:answerPrefix(target)+entry.id+"."+ANSWER_TYPES[entry.file.type],
+              original_filename:entry.file.name,mime_type:entry.file.type,file_size_bytes:entry.file.size,page_number:page++,display_order:order++};
+          }
+          const payload=entry.payload;
+          order=Math.max(order,payload.display_order+1);page=Math.max(page,payload.page_number+1);
+          // 既に登録されていたら照合のみで完了。既存行に変更を加えない。
+          let saved=await readAnswerAsset(payload);if(!active())return;
+          if(saved){if(!answerMetadataMatches(saved,payload))throw Error("登録済み情報が一致しません。");}
+          else{
+            if(!entry.uploaded&&entry.attempted){
+              entry.uploaded=await uploadedAnswerExists(payload);if(!active())return;
+            }
+            if(!entry.uploaded){
+              entry.attempted=true;
+              let result;try{result=await client.storage.from("math-assets").upload(payload.storage_path,entry.file,{upsert:false,contentType:payload.mime_type});}catch(_){}
+              if(!active())return;
+              if(!result||result.error||result.data?.path!==payload.storage_path){
+                entry.uploaded=await uploadedAnswerExists(payload);if(!active())return;
+                if(!entry.uploaded)throw Error("画像のアップロードを確認できません。");
+              }else entry.uploaded=true;
+            }
+            await verifyAnswerAttempt(target);if(!active())return;
+            try{await client.from("math_practice_answer_assets").insert(payload);}catch(_){}
+            if(!active())return;
+            saved=await readAnswerAsset(payload);if(!active())return;
+            if(!answerMetadataMatches(saved,payload))throw Error("答案画像のDB登録を確認できません。");
+          }
+          entry.done=true;syncAnswerControls();
+        }
+        const count=answerBatch.length,rows=await readAnswerRows(target);if(!active())return;
+        if(!answerBatch.every(entry=>rows.some(row=>answerMetadataMatches(row,entry.payload))))throw Error("一覧の保存結果が一致しません。");
+        answerBatch=null;answerUI("file").value="";answerRows=rows;renderAnswerRows();answerUI("status").textContent=count+"枚の登録を確認しました。";
+      }catch(_){
+        if(!active())return;
+        // 既存ファイルを消さない。未確認の同じID・パスを画面内で保持し、照合して再試行する。
+        answerUI("status").textContent="一部または全部の登録を確認できませんでした。同じ要求IDで残りを再試行してください。";
+        try{const rows=await readAnswerRows(target);if(active()){answerRows=rows;renderAnswerRows();}}catch(_){}
+      }finally{if(active()){answerBusy=false;syncAnswerControls();}}
+    }
+    answerUI("file").addEventListener("change",syncAnswerControls);
+    answerUI("upload").addEventListener("click",appendAnswerImages);
+    answerUI("refresh").addEventListener("click",refreshAnswerRows);
+    answerUI("back").addEventListener("click",()=>{if(!answerBusy&&canLeaveAnswerPanel())resetAnswerPanel();});
+    answerUI("abandon").addEventListener("click",()=>{
+      if(!answerBusy&&answerBatch&&confirm("未確認の画像がStorageに残る可能性があります。既存画像は削除しません。残りの登録を中止して一覧を再取得しますか？")){
+        answerBatch=null;answerUI("file").value="";refreshAnswerRows();
+      }
+    });
 
     /* ===== 永続演習タイマー（本人権限のサーバー関数が状態の正本） ===== */
     const timerUI=id=>practiceUI("timer-"+id);
