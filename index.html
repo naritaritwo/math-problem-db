@@ -520,17 +520,21 @@
     #math-import-history-raw {white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;}
     @media print {body.math-import-active > * {display:none!important;}}
     /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
-    #search-edit-panel[hidden] { display:none!important; }
+    #search-edit-panel[hidden],#search-text-panel[hidden] { display:none!important; }
     #search-viewer-layout.editing {
       --search-edit-left:60fr; --search-edit-right:40fr;
       display:grid; grid-template-columns:minmax(0,var(--search-edit-left)) minmax(265px,var(--search-edit-right)); gap:12px; align-items:start;
     }
     #search-viewer-layout.editing #search-viewer-image-area,
-    #search-edit-panel { min-width:0; max-height:clamp(400px,calc(100vh - 250px),800px); overflow:auto; }
+    #search-edit-panel,#search-text-panel { min-width:0; max-height:clamp(400px,calc(100vh - 250px),800px); overflow:auto; }
     #search-viewer-layout.editing #search-viewer-panes.viewer-both { grid-template-columns:1fr; }
-    #search-edit-panel { border:1px solid #e0e6e8; border-radius:10px; background:white; padding:12px; }
+    #search-edit-panel,#search-text-panel { border:1px solid #e0e6e8; border-radius:10px; background:white; padding:12px; }
     #search-edit-panel h3 { margin:0 0 10px; }
-    #search-edit-fields { border:0; padding:0; margin:0; min-width:0; }
+    #search-edit-fields,#search-text-fields { border:0; padding:0; margin:0; min-width:0; }
+    #search-text-panel textarea {width:100%;min-width:0;resize:vertical;white-space:pre-wrap;}
+    #search-text-panel label {display:block;overflow-wrap:anywhere;}
+    #search-text-status {white-space:pre-wrap;overflow-wrap:anywhere;}
+    #search-text-status.error {color:#9b3400;font-weight:600;}
     #search-edit-fields label { display:block; overflow-wrap:anywhere; }
     .search-edit-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:10px 0; }
     .search-edit-meta label { font-size:13px; font-weight:600; }
@@ -549,7 +553,7 @@
     @media (max-width:1100px) and (min-width:981px) {.search-edit-meta {grid-template-columns:1fr;}}
     @media (max-width:980px) {
       #search-viewer-layout.editing {grid-template-columns:1fr;}
-      #search-viewer-layout.editing #search-viewer-image-area,#search-edit-panel {max-height:none;overflow:visible;}
+      #search-viewer-layout.editing #search-viewer-image-area,#search-edit-panel,#search-text-panel {max-height:none;overflow:visible;}
       #search-edit-ratio-wrap {display:none;}
     }
     /* ===== 今日の問題 ===== */
@@ -808,6 +812,7 @@
               <button type="button" id="search-viewer-back" class="secondary-button">← 検索結果へ戻る</button>
               <button type="button" id="search-viewer-print" class="primary-button">この1題を印刷</button>
               <button type="button" id="search-viewer-edit" class="secondary-button">大問情報を編集</button>
+              <button type="button" id="search-viewer-text" class="secondary-button" disabled>検索用テキストを編集</button>
               <button type="button" id="search-viewer-similar" class="secondary-button" disabled>類題検索</button>
               <button type="button" id="search-viewer-teaching" class="secondary-button" disabled>解答例から教材研究</button>
               <button type="button" id="search-viewer-import" class="secondary-button" disabled>分析結果を確認</button>
@@ -891,6 +896,31 @@
                 <button type="button" id="search-edit-reload" class="secondary-button">最新データを再読込</button>
               </div>
               <p><small>この画面では分類・タグ・難易度等のみ編集できます。出典・画像や大問の追加・削除は変更しません。</small></p>
+            </aside>
+            <aside id="search-text-panel" hidden aria-label="検索用テキストの編集">
+              <div class="search-actions" style="justify-content:space-between">
+                <h3>検索用テキスト</h3>
+                <button type="button" id="search-text-close" class="secondary-button">編集を閉じる</button>
+              </div>
+              <p><small>原本画像を正本とし、検索用の文字情報を手動で入力・貼り付けします。原本と照合した場合だけ確認済みにしてください。文字の変更後は未確認になります。</small></p>
+              <p id="search-text-status" role="status" aria-live="polite"></p>
+              <fieldset id="search-text-fields" disabled>
+                <div class="search-actions"><strong>問題文</strong><button type="button" id="search-text-problem-image" class="secondary-button">問題画像を見る</button></div>
+                <label for="search-text-problem">問題文テキスト（5万文字まで）</label>
+                <textarea id="search-text-problem" rows="7" maxlength="50000"></textarea>
+                <label><input type="checkbox" id="search-text-problem-confirmed"> 原本と照合し確認済みにする</label>
+                <p><small id="search-text-problem-state"></small></p>
+                <div class="search-actions"><strong>解答文</strong><button type="button" id="search-text-solution-image" class="secondary-button">解答画像を見る</button></div>
+                <label for="search-text-solution">解答文テキスト（5万文字まで）</label>
+                <textarea id="search-text-solution" rows="7" maxlength="50000"></textarea>
+                <label><input type="checkbox" id="search-text-solution-confirmed"> 原本と照合し確認済みにする</label>
+                <p><small id="search-text-solution-state"></small></p>
+              </fieldset>
+              <div class="search-actions">
+                <button type="button" id="search-text-save" class="primary-button" disabled>検索用テキストを保存</button>
+                <button type="button" id="search-text-reload" class="secondary-button">最新データを再読込</button>
+              </div>
+              <p><small>画像・分類・タグ・問題の登録状態は変更しません。自動OCRや外部への送信は行いません。</small></p>
             </aside>
 
             </div>
@@ -2511,6 +2541,7 @@
       resetViewerNavigation();
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
+      searchUI("viewer-text").disabled = true;
       searchUI("viewer-similar").disabled = true;
       searchUI("viewer-teaching").disabled = true;
       searchUI("viewer-import").disabled = true;
@@ -2633,6 +2664,7 @@
       resetViewerNavigation("大問の順番を確認しています...");
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
+      searchUI("viewer-text").disabled = true;
       searchUI("viewer-similar").disabled = true;
       searchUI("viewer-teaching").disabled = true;
       searchUI("viewer-import").disabled = true;
@@ -2689,6 +2721,7 @@
         else resetViewerNavigation("大問の順番を取得できませんでした。");
         searchUI("viewer-print").disabled = false;
         searchUI("viewer-edit").disabled = false;
+        searchUI("viewer-text").disabled = false;
         searchUI("viewer-similar").disabled = false;
         searchUI("viewer-teaching").disabled = false;
         searchUI("viewer-import").disabled = false;
@@ -2764,7 +2797,7 @@
     function setSimilarShowing(show) {
       similarShowing=show;
       similarUI("panel").hidden=!show;
-      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-similar","viewer-teaching","viewer-import"])
+      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-text","viewer-similar","viewer-teaching","viewer-import"])
         searchUI(id).hidden=show;
       searchUI("viewer-similar-return").hidden=show||!similarSession;
     }
@@ -4209,7 +4242,8 @@
       if (save) setProblemInfoRatio(ratio,true);
     }
     function canLeaveRegisteredEditor() {
-      if (editSaving) {alert("保存処理の完了をお待ちください。");return false;}
+      if (editSaving||textSaving) {alert("保存処理の完了をお待ちください。");return false;}
+      if(textDirty&&!confirm("未保存の検索用テキストがあります。変更を破棄して戻りますか？"))return false;
       return !editDirty || confirm("未保存の大問情報があります。変更を破棄して戻りますか？");
     }
     function clearRegisteredEditFields() {
@@ -4220,6 +4254,7 @@
       for(const key of Object.keys(editTables)) editUI(key).replaceChildren();
     }
     function closeRegisteredEditor() {
+      closeProblemTextEditor();
       editRequest++;
       editState=null; editDirty=false; editSaving=false;
       editUI("panel").hidden=true;
@@ -4312,7 +4347,8 @@
     async function openRegisteredEditor(problemId) {
       const result=searchViewerCurrent;
       if(!result||result.id!==problemId||!searchViewerOpen||searchViewerProblemId!==problemId)return;
-      if(editSaving)return;
+      if(editSaving||textSaving)return;
+      if(!textUI("panel").hidden){if(!canLeaveRegisteredEditor())return;closeRegisteredEditor();}
       const request=++editRequest;
       editState=null;editDirty=false;
       editUI("panel").hidden=false;searchUI("viewer-layout").classList.add("editing");
@@ -4451,6 +4487,135 @@
     editUI("reload").addEventListener("click",()=>{if(canLeaveRegisteredEditor()&&searchViewerProblemId)openRegisteredEditor(searchViewerProblemId);});
     editUI("save").addEventListener("click",saveRegisteredEditor);
     searchUI("viewer-edit").addEventListener("click",()=>{if(editUI("panel").hidden&&searchViewerProblemId)openRegisteredEditor(searchViewerProblemId);});
+
+    /* ===== 登録済み大問の検索用テキスト編集 ===== */
+    const textUI=id=>searchUI("text-"+id);
+    const TEXT_ROLES=["problem","solution"],TEXT_KEYS=TEXT_ROLES.flatMap(role=>[role+"_text",role+"_text_status"]);
+    const TEXT_COLUMNS=["id","user_id","problem_set_id","updated_at",...TEXT_KEYS].join(",");
+    let textRequest=0,textState=null,textDirty=false,textSaving=false;
+    function textStatus(message,error=false){
+      textUI("status").textContent=message;textUI("status").classList.toggle("error",error);
+    }
+    function closeProblemTextEditor(){
+      textRequest++;textState=null;textDirty=false;textSaving=false;
+      textUI("panel").hidden=true;textUI("fields").disabled=true;textUI("save").disabled=true;
+      textUI("reload").disabled=false;textUI("close").disabled=false;textStatus("");
+      for(const role of TEXT_ROLES){
+        textUI(role).value="";textUI(role+"-confirmed").checked=false;textUI(role+"-state").textContent="";
+      }
+    }
+    function textDisplay(value){return String(value??"").replace(/\r\n?/g,"\n");}
+    function textValues(row){return Object.fromEntries(TEXT_KEYS.map(key=>[key,row[key]??null]));}
+    function readTextForm(){
+      const desired={};
+      for(const role of TEXT_ROLES){
+        const key=role+"_text",statusKey=key+"_status",old=textState.values[key],oldStatus=textState.values[statusKey];
+        const value=textUI(role).value,checked=textUI(role+"-confirmed").checked;
+        const sameText=value===textDisplay(old),sameCheck=checked===(oldStatus==="確認済み");
+        // 開いただけでは、空白や改行の違いを含め、既存の保存値を正規化しない。
+        if(sameText&&sameCheck){desired[key]=old;desired[statusKey]=oldStatus;continue;}
+        if(value.length>50000)throw new Error("変更するテキストは5万文字以内にしてください。");
+        if(value.includes("\u0000"))throw new Error("使用できない文字が含まれています。");
+        desired[key]=value.trim()?(sameText?old:value):null;
+        desired[statusKey]=value.trim()?(checked?"確認済み":"未確認"):"未作成";
+      }
+      return desired;
+    }
+    function markProblemTextDirty(){
+      if(!textState||textSaving)return;
+      try{
+        const desired=readTextForm();
+        textDirty=!editSame(desired,textState.values);textUI("save").disabled=!textDirty;
+        for(const role of TEXT_ROLES)textUI(role+"-state").textContent="保存予定の状態："+desired[role+"_text_status"];
+        textStatus(textDirty?"未保存の変更があります。":"保存済みの情報です。");
+      }catch(error){textDirty=true;textUI("save").disabled=true;textStatus(error.message,true);}
+    }
+    async function readProblemTextSnapshot(result){
+      const {data:userData,error:userError}=await client.auth.getUser(),userId=userData?.user?.id;
+      if(userError||!userId)throw new Error("ログインを確認できません。");
+      const {data:problem,error:problemError}=await client.from("math_problems").select(TEXT_COLUMNS)
+        .eq("id",result.id).eq("problem_set_id",result.set.id).eq("user_id",userId).is("deleted_at",null).maybeSingle();
+      if(problemError||!problem||problem.id!==result.id||problem.problem_set_id!==result.set.id||problem.user_id!==userId||!problem.updated_at)
+        throw new Error("保存済みの大問テキストを取得できません。");
+      const {data:set,error:setError}=await client.from("math_problem_sets").select("id,user_id,status")
+        .eq("id",result.set.id).eq("user_id",userId).eq("status","registered").is("deleted_at",null).maybeSingle();
+      if(setError||!set||set.id!==result.set.id||set.user_id!==userId||set.status!=="registered")throw new Error("登録済みの問題セットを確認できません。");
+      const values=textValues(problem);
+      if(TEXT_ROLES.some(role=>!["未作成","未確認","確認済み"].includes(values[role+"_text_status"])))
+        throw new Error("未対応のテキスト確認状態です。");
+      return {result,userId,updatedAt:problem.updated_at,values};
+    }
+    function fillProblemText(snapshot){
+      for(const role of TEXT_ROLES){
+        const key=role+"_text";
+        textUI(role).value=textDisplay(snapshot.values[key]);
+        textUI(role+"-confirmed").checked=snapshot.values[key+"_status"]==="確認済み";
+        textUI(role+"-confirmed").disabled=!textUI(role).value.trim();
+        textUI(role+"-state").textContent="保存済みの状態："+snapshot.values[key+"_status"];
+      }
+    }
+    async function openProblemTextEditor(){
+      const result=searchViewerCurrent;
+      if(!result||!searchViewerOpen||searchViewerProblemId!==result.id||printOpen||!canLeaveRegisteredEditor())return;
+      closeRegisteredEditor();const request=++textRequest;
+      const active=()=>request===textRequest&&searchViewerOpen&&searchViewerProblemId===result.id;
+      textUI("panel").hidden=false;searchUI("viewer-layout").classList.add("editing");
+      let ratio=60;try{const value=localStorage.getItem("math-db-step4-image-ratio");if(value!==null)ratio=Number(value)||60;}catch(_){}
+      setEditRatio(ratio);
+      textUI("reload").disabled=true;textStatus("検索用テキストを読み込んでいます...");
+      try{
+        const snapshot=await readProblemTextSnapshot(result);if(!active())return;
+        textState=snapshot;fillProblemText(snapshot);textUI("fields").disabled=false;textStatus("保存済みの情報です。");
+      }catch(_){if(active())textStatus("テキストを取得できませんでした。再読込してください。",true);}
+      finally{if(active())textUI("reload").disabled=false;}
+    }
+    async function saveProblemTextEditor(){
+      if(!textState||!textDirty||textSaving||!searchViewerOpen)return;
+      const original=textState,request=textRequest,result=original.result;
+      let desired;
+      try{desired=readTextForm();}catch(error){textStatus(error.message,true);return;}
+      const changes=Object.fromEntries(TEXT_KEYS.filter(key=>!Object.is(desired[key],original.values[key])).map(key=>[key,desired[key]]));
+      if(!Object.keys(changes).length)return;
+      if(TEXT_ROLES.some(role=>original.values[role+"_text"]&&desired[role+"_text"]===null)&&
+        !confirm("入力済みの検索用テキストを空欄にします。原本画像は削除しません。保存しますか？"))return;
+      const active=()=>request===textRequest&&searchViewerOpen&&searchViewerProblemId===result.id;
+      textSaving=true;textUI("fields").disabled=true;textUI("save").disabled=true;textUI("reload").disabled=true;textUI("close").disabled=true;
+      textStatus("保存前に現在の情報を確認しています...");
+      let attempted=false;
+      try{
+        const fresh=await readProblemTextSnapshot(result);if(!active())return;
+        if(fresh.userId!==original.userId||fresh.updatedAt!==original.updatedAt||!editSame(fresh.values,original.values)){
+          searchEditChanged=true;textState=null;textStatus("別の操作で情報が変更されています。保存を中止しました。入力を必要に応じてコピーし、最新データを再読込してください。",true);return;
+        }
+        attempted=true;searchEditChanged=true;
+        // 本文をURLに含めず、更新時刻を競合検知条件にする。既存の自動更新トリガーを利用する。
+        const {data,error}=await client.from("math_problems").update(changes)
+          .eq("id",result.id).eq("problem_set_id",result.set.id).eq("user_id",fresh.userId).is("deleted_at",null)
+          .eq("updated_at",fresh.updatedAt).select(TEXT_COLUMNS);
+        if(!active())return;
+        assertEditResponse(data,error,row=>row.id===result.id&&row.user_id===fresh.userId&&row.problem_set_id===result.set.id&&
+          row.updated_at&&row.updated_at!==fresh.updatedAt&&editSame(textValues(row),desired));
+        const saved=await readProblemTextSnapshot(result);if(!active())return;
+        if(saved.userId!==fresh.userId||!editSame(saved.values,desired))throw new Error("保存後のテキストを確認できません。");
+        textState=saved;textDirty=false;fillProblemText(saved);textStatus("検索用テキストを保存しました。登録済みの状態は維持されています。");
+      }catch(_){
+        if(!active())return;textState=null;
+        textStatus(attempted?"保存結果を確認できませんでした。入力を必要に応じてコピーし、最新データを再読込して反映状況を確認してください。":"保存前の確認に失敗しました。入力を必要に応じてコピーし、最新データを再読込してください。",true);
+      }finally{
+        if(active()){textSaving=false;textUI("reload").disabled=false;textUI("close").disabled=false;
+          textUI("fields").disabled=false;textUI("save").disabled=!textState||!textDirty;
+        }
+      }
+    }
+    for(const role of TEXT_ROLES){
+      textUI(role).addEventListener("input",()=>{textUI(role+"-confirmed").checked=false;textUI(role+"-confirmed").disabled=!textUI(role).value.trim();markProblemTextDirty();});
+      textUI(role+"-confirmed").addEventListener("change",markProblemTextDirty);
+      textUI(role+"-image").addEventListener("click",()=>setSearchViewerMode(role));
+    }
+    searchUI("viewer-text").addEventListener("click",()=>{if(textUI("panel").hidden)openProblemTextEditor();});
+    textUI("close").addEventListener("click",()=>{if(canLeaveRegisteredEditor())closeRegisteredEditor();});
+    textUI("reload").addEventListener("click",openProblemTextEditor);
+    textUI("save").addEventListener("click",saveProblemTextEditor);
 
     /* ===== 今日の問題：履歴に依存しない登録済み大問の選出 ===== */
     const todayUI = id=>document.getElementById("today-"+id);
