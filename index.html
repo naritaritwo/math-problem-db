@@ -596,6 +596,20 @@
       .today-result-info { flex-basis:calc(100% - 52px); }
       .today-result button { margin-left:48px; }
     }
+    .math-answer-drop-zone {
+      border: 2px dashed #64748b;
+      border-radius: 10px;
+      padding: 16px;
+      margin: 12px 0;
+    }
+    .math-answer-drop-zone[data-dragging="true"] {
+      border-color: #2563eb;
+      background: rgba(37, 99, 235, .12);
+    }
+    .math-answer-drop-zone[aria-disabled="true"] {
+      opacity: .65;
+    }
+    #math-practice-answer-selection { overflow-wrap: anywhere; white-space: pre-wrap; }
   </style>
 </head>
 
@@ -2101,8 +2115,14 @@
       <h2>自分の答案画像</h2>
       <p id="math-practice-answer-target"></p>
       <p><small>この完了済み演習に複数枚追加できます。JPEG・PNG・WebP、1枚50MiB以下、1回10枚まで。生徒の答案・氏名など個人情報を含む画像はここに登録しないでください。画像は非公開の保存領域に登録され、既存画像を上書きしません。</small></p>
-      <label>答案画像を選択<input type="file" id="math-practice-answer-file" accept="image/jpeg,image/png,image/webp" multiple disabled></label>
+      <div id="math-practice-answer-drop" class="math-answer-drop-zone" aria-disabled="true">
+        <p><strong>ここに答案画像をドラッグ＆ドロップ</strong></p>
+        <p><small>複数枚をまとめて、または続けてドロップできます。ファイル選択で選び直すこともできます。</small></p>
+        <label>答案画像を選択<input type="file" id="math-practice-answer-file" accept="image/jpeg,image/png,image/webp" multiple disabled></label>
+      </div>
+      <p id="math-practice-answer-drop-message" role="status"></p>
       <p id="math-practice-answer-selection" role="status"></p>
+      <button type="button" id="math-practice-answer-clear" class="secondary-button" disabled>選択を取り消す</button>
       <div class="search-actions">
         <button type="button" id="math-practice-answer-upload" class="primary-button" disabled>選択した画像を追加</button>
         <button type="button" id="math-practice-answer-abandon" class="secondary-button" hidden>残りの登録を中止</button>
@@ -5143,27 +5163,36 @@
     function answerSelectionValid(files){
       return files.length>0&&files.length<=10&&files.every(f=>Object.hasOwn(ANSWER_TYPES,f.type)&&f.size>0&&f.size<=ANSWER_LIMIT&&f.name.length<=255&&!f.name.includes("\u0000"));
     }
+    let answerSelectedFiles=[];
+    function clearAnswerSelection(){
+      answerSelectedFiles=[];answerUI("file").value="";answerUI("drop-message").textContent="";
+      answerUI("drop").dataset.dragging="false";
+    }
+    function answerCanSelect(){return !!answerTarget&&answerReady&&!answerBusy&&!answerBatch;}
     function syncAnswerControls(){
-      const files=[...answerUI("file").files];
+      const files=answerSelectedFiles;
       answerUI("back").disabled=answerBusy;practiceUI("back").disabled=answerBusy;
       answerUI("refresh").disabled=answerBusy||!!answerBatch;
-      answerUI("file").disabled=answerBusy||!answerReady||!!answerBatch;
+      answerUI("file").disabled=!answerCanSelect();
+      answerUI("drop").setAttribute("aria-disabled",String(!answerCanSelect()));
+      if(!answerCanSelect())answerUI("drop").dataset.dragging="false";
+      answerUI("clear").disabled=!answerCanSelect()||!files.length;
       answerUI("upload").disabled=answerBusy||!answerReady||(!answerBatch&&!answerSelectionValid(files));
       answerUI("upload").textContent=answerBatch?"同じ要求IDで残りを再試行":"選択した画像を追加";
       answerUI("abandon").hidden=!answerBatch;answerUI("abandon").disabled=answerBusy;
       answerUI("list").querySelectorAll("button").forEach(b=>b.disabled=answerBusy||!answerReady);
       if(answerBatch)answerUI("selection").textContent="今回 "+answerBatch.filter(x=>x.done).length+" / "+answerBatch.length+"枚の保存確認済み";
-      else answerUI("selection").textContent=files.length?(answerSelectionValid(files)?files.length+"枚を選択":"JPEG・PNG・WebPの50MiB以下（最大10枚）を選んでください。"):"";
+      else answerUI("selection").textContent=files.length?(answerSelectionValid(files)?files.length+"枚を選択：\n"+files.map((f,i)=>(i+1)+". "+f.name).join("\n"):"JPEG・PNG・WebPの50MiB以下（最大10枚）を選んでください。"):"";
     }
     function canLeaveAnswerPanel(){
       if(!answerTarget)return true;
       if(answerBatch)return confirm("未確認または未登録の答案画像があります。同じ要求IDで再試行できます。閉じる場合は登録済み一覧を再確認し、すぐに同じ画像を追加しないでください。閉じますか？");
-      return !answerUI("file").files.length||confirm("選択した未登録の画像を破棄しますか？");
+      return !answerSelectedFiles.length||confirm("選択した未登録の画像を破棄しますか？");
     }
     function resetAnswerPanel(restore=true){
       const button=answerReturn;
       answerRequest++;clearAnswerPreview();answerTarget=null;answerRows=[];answerBatch=null;answerBusy=false;answerReady=false;answerReturn=null;
-      answerUI("file").value="";answerUI("target").textContent="";answerUI("status").textContent="";answerUI("selection").textContent="";answerUI("list").replaceChildren();
+      clearAnswerSelection();answerUI("target").textContent="";answerUI("status").textContent="";answerUI("selection").textContent="";answerUI("list").replaceChildren();
       answerUI("panel").hidden=true;practiceUI("main-card").hidden=false;practiceUI("history-card").hidden=false;syncAnswerControls();
       if(restore&&button?.isConnected)button.focus({preventScroll:true});
     }
@@ -5256,7 +5285,7 @@
       if(answerBusy||!answerReady||!answerTarget)return;
       const target=answerTarget,request=++answerRequest,active=()=>answerActive(request,target);
       if(!answerBatch){
-        const files=[...answerUI("file").files];
+        const files=[...answerSelectedFiles];
         if(!answerSelectionValid(files)){syncAnswerControls();return;}
         if(!confirm("本人のこの演習履歴に答案画像を"+files.length+"枚追加しますか？"))return;
         // IDはファイルごとに固定し、応答不明後も上書きや別IDでの再登録をしない。
@@ -5304,7 +5333,7 @@
         }
         const count=answerBatch.length,rows=await readAnswerRows(target);if(!active())return;
         if(!answerBatch.every(entry=>rows.some(row=>answerMetadataMatches(row,entry.payload))))throw Error("一覧の保存結果が一致しません。");
-        answerBatch=null;answerUI("file").value="";answerRows=rows;renderAnswerRows();answerUI("status").textContent=count+"枚の登録を確認しました。";
+        answerBatch=null;clearAnswerSelection();answerRows=rows;renderAnswerRows();answerUI("status").textContent=count+"枚の登録を確認しました。";
       }catch(_){
         if(!active())return;
         // 既存ファイルを消さない。未確認の同じID・パスを画面内で保持し、照合して再試行する。
@@ -5312,13 +5341,50 @@
         try{const rows=await readAnswerRows(target);if(active()){answerRows=rows;renderAnswerRows();}}catch(_){}
       }finally{if(active()){answerBusy=false;syncAnswerControls();}}
     }
-    answerUI("file").addEventListener("change",syncAnswerControls);
+    answerUI("file").addEventListener("change",()=>{
+      if(!answerCanSelect())return;
+      answerSelectedFiles=[...answerUI("file").files];
+      answerUI("drop-message").textContent="";syncAnswerControls();
+    });
+    answerUI("clear").addEventListener("click",()=>{
+      if(answerCanSelect()){clearAnswerSelection();syncAnswerControls();}
+    });
+    const answerDropZone=answerUI("drop");
+    function answerFileDrag(e){
+      return Array.from(e.dataTransfer?.types||[]).includes("Files")||!!e.dataTransfer?.files?.length;
+    }
+    answerDropZone.addEventListener("dragover",e=>{
+      if(!answerFileDrag(e))return;
+      e.preventDefault();
+      if(e.dataTransfer)e.dataTransfer.dropEffect=answerCanSelect()?"copy":"none";
+      answerDropZone.dataset.dragging=String(answerCanSelect());
+    });
+    answerDropZone.addEventListener("dragleave",e=>{
+      if(!e.relatedTarget||!answerDropZone.contains(e.relatedTarget))answerDropZone.dataset.dragging="false";
+    });
+    answerDropZone.addEventListener("drop",e=>{
+      e.preventDefault();answerDropZone.dataset.dragging="false";
+      if(!answerCanSelect())return;
+      const dropped=Array.from(e.dataTransfer?.files||[]);
+      const previous=answerSelectionValid(answerSelectedFiles)?answerSelectedFiles:[];
+      const combined=[...previous,...dropped];
+      if(!dropped.length||!answerSelectionValid(combined)){
+        answerUI("drop-message").textContent="追加できません。JPEG・PNG・WebPの50MiB以下、合計10枚までです。選択済みの画像はそのままです。";
+        return;
+      }
+      answerSelectedFiles=combined;answerUI("file").value="";
+      answerUI("drop-message").textContent="";syncAnswerControls();
+    });
+    // 答案画面で領域外にファイルを落としても、ブラウザがファイルを開いて離脱しないようにする。
+    for(const type of ["dragover","drop"])document.addEventListener(type,e=>{
+      if(answerTarget&&!answerUI("panel").hidden&&answerFileDrag(e))e.preventDefault();
+    });
     answerUI("upload").addEventListener("click",appendAnswerImages);
     answerUI("refresh").addEventListener("click",refreshAnswerRows);
     answerUI("back").addEventListener("click",()=>{if(!answerBusy&&canLeaveAnswerPanel())resetAnswerPanel();});
     answerUI("abandon").addEventListener("click",()=>{
       if(!answerBusy&&answerBatch&&confirm("未確認の画像がStorageに残る可能性があります。既存画像は削除しません。残りの登録を中止して一覧を再取得しますか？")){
-        answerBatch=null;answerUI("file").value="";refreshAnswerRows();
+        answerBatch=null;clearAnswerSelection();refreshAnswerRows();
       }
     });
 
