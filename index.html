@@ -1830,6 +1830,14 @@
       </div>
       <p id="math-import-status" role="status" aria-live="polite"></p>
     </div>
+    <div class="card" id="math-import-notes">
+      <div class="math-print-tools">
+        <div><h2>この大問の恒久指導メモ</h2><p id="math-import-notes-status" role="status" aria-live="polite"></p></div>
+        <button type="button" id="math-import-notes-refresh" class="secondary-button" disabled>メモを再取得</button>
+      </div>
+      <p><small>保存した教材研究の履歴から、恒久指導メモ候補を1件ずつ確認して登録できます。</small></p>
+      <div id="math-import-notes-list"></div>
+    </div>
     <div class="card" id="math-import-history">
       <div class="math-print-tools">
         <div><h2>この大問の教材研究履歴</h2><p id="math-import-history-status" role="status" aria-live="polite"></p></div>
@@ -3533,7 +3541,7 @@
         importTarget={...target,userId:userData.user.id};importUI("target").textContent=printResultTitle(target)+" ｜ 問題ID："+target.id;
         importUI("raw").disabled=false;importUI("parse").disabled=false;importUI("template").disabled=false;
         importUI("status").textContent="JSONを貼り付けてください。";
-        loadTeachingHistory();
+        loadTeachingHistory();loadDurableNotes();
       }catch(error){if(active())importUI("status").textContent=error.message;}
     }
     function importField(key,label,type,value) {
@@ -3607,7 +3615,7 @@
       }catch(_){if(importOpen&&request===importRequest)status.textContent="選択しました。Ctrl+C（Macは⌘+C）でコピーしてください。";}
     }
     importUI("back").addEventListener("click",()=>{
-      if(importSave?.state==="saving")return;
+      if(importSave?.state==="saving"||durableSaving)return;
       if(importSave?.state==="unknown"){
         if(!confirm("保存結果が未確認です。再試行は同じ要求IDで行えます。閉じた場合は履歴を確認してから新規保存してください。閉じますか？"))return;
       }else if(importSave?.state!=="saved"&&importUI("raw").value.trim()&&!confirm("入力・確認内容はこの画面を閉じると消えます。戻りますか？"))return;
@@ -3713,7 +3721,7 @@
       importUI("history-raw").textContent="";importUI("history-raw-wrap").open=false;
     }
     function resetTeachingHistory() {
-      historyRequest++;clearHistoryDetail();importUI("history-list").replaceChildren();
+      historyRequest++;clearHistoryDetail();resetDurableNotes();importUI("history-list").replaceChildren();
       importUI("history-status").textContent="";importUI("history-refresh").disabled=true;
     }
     async function readTeachingSavedRows(problemId,id,active) {
@@ -3739,7 +3747,7 @@
       return {session,record};
     }
     async function loadTeachingHistory() {
-      if(!importOpen||!importTarget)return;
+      if(!importOpen||!importTarget||durableSaving)return;
       const request=++historyRequest,outer=importRequest,problemId=importTarget.id,userId=importTarget.userId;
       const active=()=>importActive(outer)&&request===historyRequest&&importTarget?.id===problemId;
       clearHistoryDetail();importUI("history-list").replaceChildren();importUI("history-refresh").disabled=true;
@@ -3772,7 +3780,7 @@
       finally{if(active())importUI("history-refresh").disabled=false;}
     }
     async function openTeachingHistory(id) {
-      if(!importTarget||!importOpen)return;
+      if(!importTarget||!importOpen||durableSaving)return;
       clearHistoryDetail();const request=++historyDetailRequest,outer=importRequest,problemId=importTarget.id;
       const active=()=>importActive(outer)&&request===historyDetailRequest&&importTarget?.id===problemId;
       importUI("history-detail").hidden=false;importUI("history-title").textContent="内容を読み込んでいます...";
@@ -3784,12 +3792,15 @@
         for(const section of IMPORT_SECTIONS){
           body.appendChild(printElement("h4","",section.label+"（"+value.data[section.key].length+"件）"));
           if(!value.data[section.key].length)body.appendChild(printElement("p","","採用なし"));
-          for(const item of value.data[section.key]){
+          for(const [index,item] of value.data[section.key].entries()){
             const box=printElement("div","teaching-import-row");
             if(!section.fields)box.appendChild(printElement("p","",item));
             else{
               for(const [key,label] of section.fields)box.appendChild(printElement("p","",label+"："+(item[key]===null?"全体":key==="importance"&&item[key]==="key"?"重要":key==="importance"&&item[key]==="normal"?"通常":String(item[key]))));
-              if(section.key==="memo_candidates")box.appendChild(printElement("p","","保存先（予定）："+(item.save_scope==="problem"?"大問の恒久指導メモ候補":"今回のセッションのみ")));
+              if(section.key==="memo_candidates"){
+                box.appendChild(printElement("p","","保存先（予定）："+(item.save_scope==="problem"?"大問の恒久指導メモ候補":"今回のセッションのみ")));
+                if(item.save_scope==="problem")renderDurableCandidate(box,session,item,index,active);
+              }
             }
             body.appendChild(box);
           }
@@ -3798,7 +3809,7 @@
       }catch(_){if(active()){importUI("history-title").textContent="履歴の内容を確認できませんでした。";importUI("history-body").replaceChildren();importUI("history-raw").textContent="";}}
     }
     async function saveTeachingReview() {
-      if(!importOpen||!importTarget||!importSave||!["ready","unknown"].includes(importSave.state))return;
+      if(!importOpen||!importTarget||durableSaving||!importSave||!["ready","unknown"].includes(importSave.state))return;
       const attempt=importSave,outer=importRequest,active=()=>importActive(outer)&&importSave===attempt&&importTarget?.id===attempt.problemId;
       if(attempt.state==="ready"&&!confirm("確認済みの内容を、この大問の新しい教材研究セッションとしてDBに保存しますか？\n恒久指導メモへの正式登録はまだ行いません。"))return;
       attempt.state="saving";lockImportEditor(true);
@@ -3834,7 +3845,116 @@
     }
     importUI("save").addEventListener("click",saveTeachingReview);
     importUI("history-refresh").addEventListener("click",loadTeachingHistory);
-    importUI("history-close").addEventListener("click",clearHistoryDetail);
+    importUI("history-close").addEventListener("click",()=>{if(!durableSaving)clearHistoryDetail();});
+
+    /* ===== 教材研究：確認済み候補1件を大問の恒久指導メモへ ===== */
+    const DURABLE_COLUMNS="id,user_id,problem_id,analysis_session_id,solution_segment_id,note_type,content,is_durable,created_at";
+    let durableRequest=0,durableSaving=null;
+    function resetDurableNotes(){
+      durableRequest++;durableSaving=null;
+      importUI("notes-list").replaceChildren();importUI("notes-status").textContent="";
+      importUI("notes-refresh").disabled=true;importUI("history-close").disabled=false;
+    }
+    async function loadDurableNotes(){
+      if(!importOpen||!importTarget)return;
+      const request=++durableRequest,outer=importRequest,{id:problemId,userId}=importTarget;
+      const active=()=>importActive(outer)&&request===durableRequest&&importTarget?.id===problemId;
+      importUI("notes-list").replaceChildren();importUI("notes-refresh").disabled=true;
+      importUI("notes-status").textContent="指導メモを読み込んでいます...";
+      try{
+        const rows=await searchReadRows("math_teaching_notes",DURABLE_COLUMNS,["created_at","id"],q=>q.eq("problem_id",problemId).eq("user_id",userId).eq("is_durable",true));
+        if(!active())return;
+        const own=rows.filter(row=>row.problem_id===problemId&&row.user_id===userId&&row.is_durable===true)
+          .sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||""))||String(a.id).localeCompare(String(b.id)));
+        importUI("notes-status").textContent=own.length?own.length+"件の恒久指導メモ":"この大問の恒久指導メモはありません。";
+        for(const row of own){
+          const article=printElement("article","teaching-import-row");
+          article.append(printElement("strong","",row.note_type),printElement("p","",row.content));
+          article.appendChild(printElement("small","",row.analysis_session_id?"教材研究の記録に紐付くメモ":"大問全体のメモ"));
+          importUI("notes-list").appendChild(article);
+        }
+      }catch(_){if(active())importUI("notes-status").textContent="指導メモを取得できませんでした。再取得してください。";}
+      finally{if(active())importUI("notes-refresh").disabled=false;}
+    }
+    // 保存済みのセッションと候補位置から安定したUUIDを作る。ページ再訪や別端末でも同一候補は1件だけ。
+    // JSONの段落番号とは無関係。意味段落へのFKは設定しない。
+    async function durableCandidateId(userId,problemId,sessionId,index){
+      const input=new TextEncoder().encode(JSON.stringify(["math-teaching-note-v1",userId,problemId,sessionId,index]));
+      const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",input)).slice(0,16);
+      bytes[6]=(bytes[6]&15)|128;bytes[8]=(bytes[8]&63)|128;
+      const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+      return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
+    }
+    async function readDurableNote(id,target){
+      const {data,error}=await client.from("math_teaching_notes").select(DURABLE_COLUMNS)
+        .eq("id",id).eq("problem_id",target.id).eq("user_id",target.userId).eq("is_durable",true).maybeSingle();
+      if(error)throw new Error("指導メモの照合に失敗しました。");
+      if(data&&(data.id!==id||data.problem_id!==target.id||data.user_id!==target.userId||data.is_durable!==true))throw new Error("指導メモが一致しません。");
+      return data;
+    }
+    function renderDurableCandidate(box,session,item,index,active){
+      const label=document.createElement("label");label.textContent="恒久指導メモとして残す内容（必要なら修正）";
+      const input=document.createElement("textarea");input.rows=3;input.maxLength=6000;input.value=item.content;label.appendChild(input);
+      const button=printElement("button","secondary-button","この大問の指導メモに残す");
+      button.type="button";button.dataset.durableCandidate=String(index);button.disabled=true;
+      const status=printElement("p","","保存済みの有無を確認しています...");status.setAttribute("role","status");
+      box.append(label,button,status);
+      const target=importTarget;
+      let id=null,attempt=null;
+      const initial=async()=>{
+        try{
+          id=await durableCandidateId(target.userId,target.id,session.id,index);if(!active())return;
+          const old=await readDurableNote(id,target);if(!active())return;
+          if(old){
+            if(old.analysis_session_id!==session.id)throw new Error("候補IDの照合に失敗しました。");
+            input.value=old.content;input.disabled=true;status.textContent="既に恒久指導メモに登録済みです。";button.textContent="登録済み";return;
+          }
+          status.textContent="登録するとこの大問の恒久指導メモに追加されます。AI原本・確認済みJSONには変更を加えません。";button.disabled=false;
+        }catch(_){if(active())status.textContent="登録状況を確認できません。履歴を開き直してください。";}
+      };
+      initial();
+      button.addEventListener("click",async()=>{
+        if(!active()||durableSaving||importSave?.state==="saving"||!id)return;
+        const content=attempt?.content??input.value.trim();
+        if(!content||content.length>6000){status.textContent="メモを1〜6000文字で入力してください。";return;}
+        if(!attempt&&!confirm("この候補1件を、この大問の恒久指導メモに登録しますか？"))return;
+        const payload=attempt??{id,user_id:target.userId,problem_id:target.id,analysis_session_id:session.id,
+          solution_segment_id:null,note_type:item.note_type,content,is_durable:true};
+        attempt=payload;durableSaving=payload;
+        button.disabled=true;input.disabled=true;importUI("back").disabled=true;
+        importUI("history-refresh").disabled=true;importUI("history-close").disabled=true;
+        const others=[...importUI("history-list").querySelectorAll("button"),...importUI("history-body").querySelectorAll("button[data-durable-candidate]")].filter(b=>b!==button&&!b.disabled);
+        others.forEach(b=>b.disabled=true);
+        status.textContent="指導メモを登録しています...";
+        const still=()=>active()&&durableSaving===payload;
+        try{
+          const {data:userData,error:userError}=await client.auth.getUser();if(!still())return;
+          if(userError||userData?.user?.id!==target.userId)throw new Error("ログインを確認できません。");
+          const current=await checkImportTarget(target,still);if(!still()||!current)return;
+          const saved=await readTeachingSavedRows(target.id,session.id,still);if(!still()||!saved)return;
+          const candidate=saved.record.reviewed_json.data.memo_candidates[index];
+          if(!candidate||candidate.save_scope!=="problem"||!importJsonEqual(candidate,item))throw new Error("確認済み候補が一致しません。");
+          let old=await readDurableNote(id,target);if(!still())return;
+          if(!old){
+            // 既存行を書き換えず、重複IDはDBの主キーで拒否。通信不明時も同じIDのみ再試行する。
+            try{await client.from("math_teaching_notes").insert(payload);}catch(_){}
+            if(!still())return;
+            old=await readDurableNote(id,target);if(!still())return;
+          }
+          if(!old||!Object.entries(payload).every(([key,value])=>old[key]===value))throw new Error("登録された内容を照合できません。");
+          status.textContent="この大問の恒久指導メモに登録しました。";button.textContent="登録済み";
+          await loadDurableNotes();
+        }catch(_){
+          if(still()){status.textContent="登録結果を確認できませんでした。同じ候補IDで再試行できます。別の内容に変更せず履歴・メモ一覧もご確認ください。";button.textContent="同じ候補で再試行";button.disabled=false;}
+        }finally{
+          if(still()){
+            durableSaving=null;importUI("back").disabled=false;importUI("history-close").disabled=false;
+            importUI("history-refresh").disabled=false;others.forEach(b=>b.disabled=false);
+          }
+        }
+      });
+    }
+    importUI("notes-refresh").addEventListener("click",loadDurableNotes);
 
     /* ===== 登録済み大問：検索から独立した編集（登録ウィザードは変更しない） ===== */
     const editUI = id => searchUI("edit-"+id);
