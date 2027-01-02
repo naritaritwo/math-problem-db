@@ -791,6 +791,13 @@
                   <option value="7">7 入試発展</option><option value="unset">未設定</option>
                 </select>
               </label>
+              <label>演習状況
+                <select id="search-practice-status">
+                  <option value="">すべて</option>
+                  <option value="completed">演習済み</option>
+                  <option value="unpracticed">未演習</option>
+                </select>
+              </label>
               <label>タグの一致条件
                 <select id="search-tag-mode">
                   <option value="AND">すべて一致（AND）</option>
@@ -798,6 +805,7 @@
                 </select>
               </label>
             </div>
+            <p><small>演習済み：本人の完了演習が1回以上ある大問。計測中・破棄・削除済みの記録は含みません。</small></p>
             <details id="search-tag-details" style="margin-top:16px;">
               <summary>タグで絞り込み <span id="search-tag-count">（0件選択）</span></summary>
               <h3 class="search-subheading">内容タグ</h3>
@@ -2265,7 +2273,7 @@
         source: value("source"), year: value("year"),
         university: value("university"), field: value("field"),
         fieldScope: value("field-scope"), middle: value("middle-category"),
-        difficulty: value("difficulty"), tagMode: value("tag-mode"),
+        difficulty: value("difficulty"), tagMode: value("tag-mode"), practiceStatus:value("practice-status"),
         contentTags: checked("content-tags"), methodTags: checked("method-tags"),
         reviewOnly: searchUI("review-only").checked
       };
@@ -2305,6 +2313,7 @@
       searchUI("source").value = "";
       searchUI("year").value = "";
       searchUI("difficulty").value = "";
+      searchUI("practice-status").value = "";
       searchUI("field-scope").value = "primary";
       searchUI("tag-mode").value = "AND";
       searchUI("review-only").checked = false;
@@ -2334,8 +2343,9 @@
       try {
         const keywordTerms=problemKeywordNormalize(criteria.keyword).trim().split(/\s+/).filter(Boolean);
         let keywordUser=null;
-        if(keywordTerms.length){
-          if(!["all","problem","solution","metadata"].includes(criteria.keywordScope))throw new Error("検索対象が不正です。");
+        if(!["","completed","unpracticed"].includes(criteria.practiceStatus))throw new Error("演習条件が不正です。");
+        if(keywordTerms.length||criteria.practiceStatus){
+          if(keywordTerms.length&&!["all","problem","solution","metadata"].includes(criteria.keywordScope))throw new Error("検索対象が不正です。");
           const {data,error}=await client.auth.getUser();if(request!==searchRequest)return;
           keywordUser=data?.user?.id;if(error||!keywordUser)throw new Error("ログインを確認できません。");
         }
@@ -2435,6 +2445,22 @@
           if(request!==searchRequest||!filtered)return;
           for(const id of results.keys())if(!filtered.ids.has(id))results.delete(id);
           searchUI("keyword-coverage").textContent=filtered.coverage;
+        }
+        if(criteria.practiceStatus){
+          // 他の条件を通過した本人の大問だけについて、完了演習の件数を確認する。
+          const rows=await searchReadByIds("math_practice_attempts","id,user_id,problem_id,status,deleted_at",["id"],"problem_id",
+            [...results.keys()],q=>q.eq("user_id",keywordUser).eq("status","completed").is("deleted_at",null));
+          if(request!==searchRequest)return;
+          const counts=new Map(),seen=new Set();
+          for(const row of rows){
+            if(row.user_id!==keywordUser||row.status!=="completed"||row.deleted_at||!results.has(row.problem_id)||seen.has(row.id))continue;
+            seen.add(row.id);counts.set(row.problem_id,(counts.get(row.problem_id)||0)+1);
+          }
+          for(const [id,result] of results){
+            const count=counts.get(id)||0;
+            if((criteria.practiceStatus==="completed")!==(count>0))results.delete(id);
+            else result.practiceCount=count;
+          }
         }
         searchMatches = [...results.values()].sort((a,b) =>
           (Number(b.set.year)||0) - (Number(a.set.year)||0) ||
@@ -2549,6 +2575,10 @@
         if(result.keywordReasons?.length){
           const reason=document.createElement("p");reason.className="search-keyword-reason";
           reason.textContent="キーワード一致："+result.keywordReasons.join("、");card.appendChild(reason);
+        }
+        if(result.practiceCount!=null){
+          card.appendChild(printElement("p","search-keyword-reason",result.practiceCount
+            ?"演習済み（完了 "+result.practiceCount+"回）":"未演習（完了 0回）"));
         }
         if (result.requiresReview) {
           const badge = document.createElement("p");
@@ -4914,6 +4944,20 @@
       if(wasOpen&&restore){
         if(button?.isConnected)button.focus({preventScroll:true});window.scrollTo(0,scroll);
         if(document.getElementById("page-home").classList.contains("active"))loadHomePracticeStats(button?.dataset.homePracticeId);
+        if(document.getElementById("page-search").classList.contains("active")&&searchUI("practice-status").value){
+          // 記録が他端末で変わった可能性もあるので、検索へ戻る際に再集計。
+          // 閲覧中なら画像を閉じず、一覧へ戻るときに既存の再検索を使う。
+          if(searchViewerOpen)searchEditChanged=true;
+          else{
+            const id=button?.closest(".search-result")?.dataset.problemId;
+            runProblemSearch({keepPage:true}).then(()=>{
+              if(!document.getElementById("page-search").classList.contains("active")||searchViewerOpen||practiceOpen)return;
+              const card=[...searchUI("results").querySelectorAll(".search-result")].find(c=>c.dataset.problemId===id);
+              const origin=[...(card?.querySelectorAll("button")||[])].find(b=>b.textContent==="演習記録・履歴");
+              (origin||searchUI("submit")).focus({preventScroll:true});
+            });
+          }
+        }
       }
     }
     async function readPracticeTarget(result){
@@ -5544,7 +5588,7 @@
     });
     searchUI("clear").addEventListener("click", () => {
       resetProblemKeyword();
-      for (const id of ["source","year","university","field","middle-category","difficulty"]) searchUI(id).value = "";
+      for (const id of ["source","year","university","field","middle-category","difficulty","practice-status"]) searchUI(id).value = "";
       searchUI("field-scope").value = "primary";
       searchUI("tag-mode").value = "AND";
       searchUI("review-only").checked = false;
