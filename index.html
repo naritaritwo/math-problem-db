@@ -610,6 +610,11 @@
       opacity: .65;
     }
     #math-practice-answer-selection { overflow-wrap: anywhere; white-space: pre-wrap; }
+    .math-review-split { display:grid; grid-template-columns:minmax(0, 55fr) minmax(0, 45fr); gap:16px; align-items:start; }
+    #math-practice-review-panel { min-width:0; overflow-wrap:anywhere; }
+    #math-practice-review-list article { padding:12px; }
+    #math-practice-review-list textarea { width:100%; box-sizing:border-box; }
+    @media(max-width:850px){.math-review-split{display:block;}}
   </style>
 </head>
 
@@ -2129,7 +2134,17 @@
       </div>
       <p id="math-practice-answer-status" role="status" aria-live="polite"></p>
       <h3>登録済み答案画像</h3><div id="math-practice-answer-list"></div>
-      <div id="math-practice-answer-preview" aria-live="polite"></div>
+      <button type="button" id="math-practice-review-open" class="secondary-button" disabled>小問別評価を開く</button>
+      <div id="math-practice-review-layout">
+        <div id="math-practice-answer-preview" aria-live="polite"></div>
+        <section id="math-practice-review-panel" class="card" hidden>
+          <h3>小問ごとの評価・メモ</h3>
+          <p><small>必要な小問だけ記録できます。○・△・×は配点ではなく、大問全体や親・子の評価とは独立しています。未評価は×ではありません。実名など個人情報を記入しないでください。</small></p>
+          <button type="button" id="math-practice-review-refresh" class="secondary-button">評価を再取得</button>
+          <p id="math-practice-review-status" role="status" aria-live="polite"></p>
+          <div id="math-practice-review-list"></div>
+        </section>
+      </div>
     </section>
   </div>
 
@@ -5133,6 +5148,8 @@
         if(row.notes){const note=printElement("p","",row.notes);note.style.whiteSpace="pre-wrap";note.style.overflowWrap="anywhere";article.appendChild(note);}
         const answerButton=printElement("button","secondary-button","答案画像を登録・閲覧");
         answerButton.type="button";answerButton.addEventListener("click",()=>openAnswerPanel(row,answerButton));article.appendChild(answerButton);
+        const reviewButton=printElement("button","secondary-button","小問別評価");
+        reviewButton.type="button";reviewButton.addEventListener("click",()=>openAnswerPanel(row,reviewButton,true));article.appendChild(reviewButton);
         area.appendChild(article);
       }
     }
@@ -5181,17 +5198,19 @@
       answerUI("upload").textContent=answerBatch?"同じ要求IDで残りを再試行":"選択した画像を追加";
       answerUI("abandon").hidden=!answerBatch;answerUI("abandon").disabled=answerBusy;
       answerUI("list").querySelectorAll("button").forEach(b=>b.disabled=answerBusy||!answerReady);
+      syncReviewControls();
       if(answerBatch)answerUI("selection").textContent="今回 "+answerBatch.filter(x=>x.done).length+" / "+answerBatch.length+"枚の保存確認済み";
       else answerUI("selection").textContent=files.length?(answerSelectionValid(files)?files.length+"枚を選択：\n"+files.map((f,i)=>(i+1)+". "+f.name).join("\n"):"JPEG・PNG・WebPの50MiB以下（最大10枚）を選んでください。"):"";
     }
     function canLeaveAnswerPanel(){
       if(!answerTarget)return true;
+      if(!canLeaveReview())return false;
       if(answerBatch)return confirm("未確認または未登録の答案画像があります。同じ要求IDで再試行できます。閉じる場合は登録済み一覧を再確認し、すぐに同じ画像を追加しないでください。閉じますか？");
       return !answerSelectedFiles.length||confirm("選択した未登録の画像を破棄しますか？");
     }
     function resetAnswerPanel(restore=true){
       const button=answerReturn;
-      answerRequest++;clearAnswerPreview();answerTarget=null;answerRows=[];answerBatch=null;answerBusy=false;answerReady=false;answerReturn=null;
+      resetReview();answerRequest++;clearAnswerPreview();answerTarget=null;answerRows=[];answerBatch=null;answerBusy=false;answerReady=false;answerReturn=null;
       clearAnswerSelection();answerUI("target").textContent="";answerUI("status").textContent="";answerUI("selection").textContent="";answerUI("list").replaceChildren();
       answerUI("panel").hidden=true;practiceUI("main-card").hidden=false;practiceUI("history-card").hidden=false;syncAnswerControls();
       if(restore&&button?.isConnected)button.focus({preventScroll:true});
@@ -5222,14 +5241,15 @@
       }
       syncAnswerControls();
     }
-    async function openAnswerPanel(row,button){
+    async function openAnswerPanel(row,button,showReview=false){
       if(!practiceOpen||!practiceTarget||answerTarget||timerBusy||practiceAttempt?.state==="saving")return;
       if(row.status!=="completed"||row.deleted_at||row.user_id!==practiceTarget.userId||row.problem_id!==practiceTarget.id)return;
       if(!/^[a-zA-Z0-9_-]+$/.test(row.id)||!/^[a-zA-Z0-9_-]+$/.test(practiceTarget.userId))return;
       answerTarget={...practiceTarget,attemptId:row.id,finishedAt:row.finished_at};answerReturn=button;
       practiceUI("main-card").hidden=true;practiceUI("history-card").hidden=true;answerUI("panel").hidden=false;
       answerUI("target").textContent=printResultTitle(answerTarget)+" ｜ 演習終了："+new Date(row.finished_at).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"});
-      window.scrollTo(0,0);answerUI("back").focus();await refreshAnswerRows();
+      window.scrollTo(0,0);answerUI("back").focus();const target=answerTarget;await refreshAnswerRows();
+      if(showReview&&answerTarget===target&&!answerBusy)await refreshReview();
     }
     async function refreshAnswerRows(){
       if(!answerTarget||answerBusy||answerBatch)return;
@@ -5387,6 +5407,188 @@
         answerBatch=null;clearAnswerSelection();refreshAnswerRows();
       }
     });
+
+    /* ===== 完了演習の小問別評価（大問全体の結果は変更しない） ===== */
+    const reviewUI=id=>practiceUI("review-"+id);
+    const REVIEW_SUB_COLUMNS="id,problem_id,parent_id,label,sort_order";
+    const REVIEW_COLUMNS="id,practice_attempt_id,problem_id,subquestion_id,result,notes,updated_at";
+    const REVIEW_MARKS=["○","△","×"],REVIEW_MEMO_LIMIT=4000;
+    let reviewOpen=false,reviewReady=false,reviewRequest=0,reviewTree=[],reviewRows=new Map(),reviewEdits=new Map(),reviewPending=null,reviewNeedsReload=false;
+    function reviewDirty(){
+      for(const [id,edit] of reviewEdits){
+        const stored=reviewRows.get(id);
+        if(edit.result!==(stored?.result||"")||edit.notes!==(stored?.notes||""))return true;
+      }
+      return false;
+    }
+    function canLeaveReview(){
+      if(!reviewOpen)return true;
+      if(reviewPending)return confirm("小問評価の保存結果が未確認です。同じ要求IDで再試行できます。閉じる場合は次回必ず保存済みの評価を確認してください。閉じますか？");
+      return !reviewDirty()||confirm("未保存の小問評価・メモを破棄しますか？");
+    }
+    function resetReview(){
+      reviewRequest++;reviewOpen=false;reviewReady=false;reviewTree=[];reviewRows=new Map();reviewEdits=new Map();reviewPending=null;reviewNeedsReload=false;
+      reviewUI("panel").hidden=true;reviewUI("list").replaceChildren();reviewUI("status").textContent="";
+      reviewUI("open").textContent="小問別評価を開く";reviewUI("layout").classList.remove("math-review-split");
+    }
+    function reviewTreeOrder(rows,target){
+      const map=new Map(),children=new Map();
+      for(const row of rows){
+        if(row.problem_id!==target.id||typeof row.id!=="string"||!row.id||map.has(row.id)||typeof row.label!=="string"||!row.label.trim()||!Number.isInteger(row.sort_order))throw Error("小問情報が不正です。");
+        map.set(row.id,row);
+      }
+      for(const row of rows){
+        const parent=row.parent_id??null;
+        if(parent!==null&&!map.has(parent))throw Error("小問の親が一致しません。");
+        if(!children.has(parent))children.set(parent,[]);
+        children.get(parent).push(row);
+      }
+      for(const group of children.values())group.sort((a,b)=>a.sort_order-b.sort_order||a.id.localeCompare(b.id));
+      const ordered=[],seen=new Set(),stack=(children.get(null)||[]).slice().reverse().map(q=>({q,depth:0,path:q.label}));
+      while(stack.length){
+        const item=stack.pop(),q=item.q;
+        if(seen.has(q.id))throw Error("小問の親子関係が循環しています。");
+        seen.add(q.id);ordered.push(item);
+        for(const child of (children.get(q.id)||[]).slice().reverse())stack.push({q:child,depth:item.depth+1,path:item.path+" › "+child.label});
+      }
+      if(ordered.length!==rows.length)throw Error("小問の親子関係が不正です。");
+      return ordered;
+    }
+    function reviewResultValid(row,target){
+      return row&&typeof row.id==="string"&&row.id&&row.practice_attempt_id===target.attemptId&&row.problem_id===target.id&&typeof row.subquestion_id==="string"&&
+        REVIEW_MARKS.includes(row.result)&&(row.notes===null||typeof row.notes==="string")&&typeof row.updated_at==="string"&&Number.isFinite(Date.parse(row.updated_at));
+    }
+    function reviewMatches(row,payload){
+      return !!row&&["id","practice_attempt_id","problem_id","subquestion_id","result","notes"].every(k=>row[k]===payload[k]);
+    }
+    function reviewActive(request,target){return reviewOpen&&reviewRequest===request&&answerTarget===target&&practiceOpen;}
+    function reviewRowDirty(id){
+      const edit=reviewEdits.get(id),stored=reviewRows.get(id);
+      return !!edit&&(edit.result!==(stored?.result||"")||edit.notes!==(stored?.notes||""));
+    }
+    function syncReviewControls(){
+      const allowed=!!answerTarget&&!answerBusy&&!answerBatch;
+      reviewUI("open").disabled=!allowed;
+      reviewUI("refresh").disabled=!allowed||!!reviewPending;
+      for(const node of reviewUI("list").querySelectorAll("[data-review-id]")){
+        const id=node.dataset.reviewId,edit=reviewEdits.get(id),pending=reviewPending?.payload.subquestion_id===id;
+        const editable=allowed&&reviewReady&&!reviewPending&&!reviewNeedsReload;
+        node.querySelector("select").disabled=!editable;
+        node.querySelector("textarea").disabled=!editable;
+        const button=node.querySelector("button");
+        button.disabled=!allowed||!reviewReady||reviewNeedsReload||(!pending&&(!editable||!edit||!REVIEW_MARKS.includes(edit.result)||edit.notes.length>REVIEW_MEMO_LIMIT||!reviewRowDirty(id)));
+        button.textContent=pending?"同じ要求IDで再試行":"この小問を保存";
+        const stored=reviewRows.get(id),status=node.querySelector("[data-review-status]");
+        status.textContent=stored?"保存済み："+stored.result:"未評価";
+        if(reviewRowDirty(id))status.textContent+=" ｜ 未保存の変更";
+        if(pending)status.textContent+=" ｜ 結果未確認";
+      }
+    }
+    function renderReview(){
+      const area=reviewUI("list");area.replaceChildren();
+      if(!reviewTree.length){area.textContent="この大問には小問構造が登録されていません。大問全体の演習結果・答案画像はそのまま利用できます。";return;}
+      for(const item of reviewTree){
+        const q=item.q,stored=reviewRows.get(q.id);
+        if(!reviewEdits.has(q.id))reviewEdits.set(q.id,{result:stored?.result||"",notes:stored?.notes||""});
+        const edit=reviewEdits.get(q.id),article=printElement("article","search-result");
+        article.dataset.reviewId=q.id;article.style.marginInlineStart=Math.min(4,item.depth)*12+"px";
+        const title=printElement("h3","",item.path);article.appendChild(title);
+        const status=printElement("p","","");status.dataset.reviewStatus="true";status.setAttribute("role","status");article.appendChild(status);
+        const resultLabel=document.createElement("label");resultLabel.textContent="評価";
+        const select=document.createElement("select");
+        if(!stored){const empty=document.createElement("option");empty.value="";empty.textContent="未評価";select.appendChild(empty);}
+        for(const mark of REVIEW_MARKS){const o=document.createElement("option");o.value=mark;o.textContent=mark;select.appendChild(o);}
+        select.value=edit.result;resultLabel.appendChild(select);article.appendChild(resultLabel);
+        const noteLabel=document.createElement("label");noteLabel.textContent="メモ（任意）";
+        const note=document.createElement("textarea");note.maxLength=REVIEW_MEMO_LIMIT;note.rows=3;note.value=edit.notes;noteLabel.appendChild(note);article.appendChild(noteLabel);
+        const changed=()=>{edit.result=select.value;edit.notes=note.value;syncReviewControls();};
+        select.addEventListener("change",changed);note.addEventListener("input",changed);
+        const button=printElement("button","secondary-button","この小問を保存");button.type="button";
+        button.addEventListener("click",()=>saveReviewRow(q,item.path));article.appendChild(button);
+        area.appendChild(article);
+      }
+      syncReviewControls();
+    }
+    async function refreshReview(){
+      if(!answerTarget||answerBusy||answerBatch||reviewPending)return;
+      if(reviewOpen&&reviewDirty()&&!confirm("未保存の小問評価を破棄して再取得しますか？"))return;
+      const target=answerTarget,request=++reviewRequest,active=()=>reviewActive(request,target);
+      reviewOpen=true;reviewReady=false;reviewNeedsReload=false;reviewTree=[];reviewRows=new Map();reviewEdits=new Map();
+      reviewUI("panel").hidden=false;reviewUI("layout").classList.add("math-review-split");reviewUI("open").textContent="小問別評価を閉じる";
+      answerBusy=true;reviewUI("list").replaceChildren();reviewUI("status").textContent="小問構造と評価を読み込んでいます...";syncAnswerControls();
+      try{
+        await verifyAnswerAttempt(target);if(!active())return;
+        const subs=await searchReadRows("math_subquestions",REVIEW_SUB_COLUMNS,["sort_order","id"],q=>q.eq("problem_id",target.id));if(!active())return;
+        const tree=reviewTreeOrder(subs,target);
+        const rows=await searchReadRows("math_practice_subquestion_results",REVIEW_COLUMNS,["id"],q=>q.eq("practice_attempt_id",target.attemptId).eq("problem_id",target.id));if(!active())return;
+        const ids=new Set(tree.map(x=>x.q.id)),byId=new Map();
+        for(const row of rows){
+          if(!reviewResultValid(row,target)||!ids.has(row.subquestion_id)||byId.has(row.subquestion_id))throw Error("小問評価の所属を確認できません。");
+          byId.set(row.subquestion_id,row);
+        }
+        reviewTree=tree;reviewRows=byId;reviewReady=true;renderReview();
+        reviewUI("status").textContent=tree.length?"保存済み "+byId.size+" / "+tree.length+" 小問（親・子は独立）":"小問未登録";
+      }catch(_){if(active())reviewUI("status").textContent="小問構造または評価を確認できませんでした。再取得してください。";}
+      finally{if(active()){answerBusy=false;syncAnswerControls();}}
+    }
+    async function readReviewRow(target,subId){
+      const {data,error}=await client.from("math_practice_subquestion_results").select(REVIEW_COLUMNS)
+        .eq("practice_attempt_id",target.attemptId).eq("problem_id",target.id).eq("subquestion_id",subId).maybeSingle();
+      if(error||data&&(!reviewResultValid(data,target)||data.subquestion_id!==subId))throw Error("小問評価を確認できません。");
+      return data;
+    }
+    function reviewSameVersion(a,b){
+      return !a&&!b||!!a&&!!b&&reviewMatches(a,b)&&a.updated_at===b.updated_at;
+    }
+    async function saveReviewRow(q,label){
+      if(answerBusy||answerBatch||!answerTarget||!reviewOpen||!reviewReady||reviewNeedsReload||!reviewTree.some(x=>x.q===q))return;
+      const target=answerTarget;
+      if(reviewPending&&reviewPending.payload.subquestion_id!==q.id)return;
+      if(!reviewPending){
+        const edit=reviewEdits.get(q.id),before=reviewRows.get(q.id)||null;
+        if(!edit||!REVIEW_MARKS.includes(edit.result)||edit.notes.length>REVIEW_MEMO_LIMIT||!reviewRowDirty(q.id))return;
+        if(!confirm(label+" の評価を "+edit.result+" として保存しますか？ 大問全体の評価は変更しません。"))return;
+        reviewPending={before,payload:{id:before?.id||importUuid(),practice_attempt_id:target.attemptId,problem_id:target.id,subquestion_id:q.id,result:edit.result,notes:edit.notes.trim()?edit.notes:null}};
+      }
+      const pending=reviewPending,request=++reviewRequest,active=()=>reviewActive(request,target);
+      const conflict=()=>{
+        reviewPending=null;reviewNeedsReload=true;
+        reviewUI("status").textContent="別の変更が見つかりました。上書きしません。入力を確認してから再取得してください。";
+      };
+      answerBusy=true;reviewUI("status").textContent="小問評価を保存しています...";syncAnswerControls();
+      try{
+        await verifyAnswerAttempt(target);if(!active())return;
+        const {data:sub,error}=await client.from("math_subquestions").select(REVIEW_SUB_COLUMNS).eq("id",q.id).eq("problem_id",target.id).maybeSingle();
+        if(!active())return;
+        if(error||!sub||sub.id!==q.id||sub.problem_id!==target.id)throw Error("対象小問を確認できません。");
+        if(sub.parent_id!==q.parent_id||sub.label!==q.label||sub.sort_order!==q.sort_order){conflict();return;}
+        let current=await readReviewRow(target,q.id);if(!active())return;
+        if(!reviewMatches(current,pending.payload)){
+          if(!reviewSameVersion(current,pending.before)){conflict();return;}
+          try{
+            if(pending.before){
+              await client.from("math_practice_subquestion_results").update({result:pending.payload.result,notes:pending.payload.notes})
+                .eq("id",pending.before.id).eq("practice_attempt_id",target.attemptId).eq("problem_id",target.id).eq("subquestion_id",q.id).eq("updated_at",pending.before.updated_at);
+            }else await client.from("math_practice_subquestion_results").insert(pending.payload);
+          }catch(_){}
+          if(!active())return;
+          current=await readReviewRow(target,q.id);if(!active())return;
+          if(!reviewMatches(current,pending.payload)){
+            if(!reviewSameVersion(current,pending.before)){conflict();return;}
+            throw Error("保存結果を確認できません。");
+          }
+        }
+        reviewRows.set(q.id,current);reviewEdits.set(q.id,{result:current.result,notes:current.notes||""});reviewPending=null;
+        renderReview();reviewUI("status").textContent=label+" の保存を確認しました。 保存済み "+reviewRows.size+" / "+reviewTree.length+" 小問。";
+      }catch(_){if(active())reviewUI("status").textContent="保存を確認できませんでした。同じ要求IDで再試行してください。";}
+      finally{if(active()){answerBusy=false;syncAnswerControls();}}
+    }
+    reviewUI("open").addEventListener("click",()=>{
+      if(answerBusy||answerBatch||!answerTarget)return;
+      if(reviewOpen){if(canLeaveReview()){resetReview();syncAnswerControls();}}
+      else refreshReview();
+    });
+    reviewUI("refresh").addEventListener("click",refreshReview);
 
     /* ===== 永続演習タイマー（本人権限のサーバー関数が状態の正本） ===== */
     const timerUI=id=>practiceUI("timer-"+id);
