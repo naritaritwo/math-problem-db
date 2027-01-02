@@ -893,6 +893,31 @@
             <button type="button" class="primary-button" data-open-page="search">解答例から教材研究：問題を選ぶ</button>
             <p><small>問題検索結果または大問詳細の「解答例から教材研究」を押してください。「分析結果を確認」では教材研究JSONの確認・編集・保存と、同じ大問の保存済み履歴が閲覧できます。答案の取り込みは今後の機能です。</small></p>
           </div>
+          <div class="card" id="teaching-note-search">
+            <h2>恒久指導メモ検索</h2>
+            <p>登録済み大問の指導メモを横断して探します。今回の分析だけのメモ・未登録の候補は含みません。</p>
+            <form id="teaching-note-form">
+              <label for="teaching-note-keyword">キーワード（メモ内容・管理番号・出典・主分野）</label>
+              <input id="teaching-note-keyword" type="search" maxlength="200" placeholder="例：漸化式 発問">
+              <label for="teaching-note-type">メモの種類</label>
+              <select id="teaching-note-type">
+                <option value="">すべて</option>
+                <option>躓き</option><option>発問</option><option>説明</option><option>別解</option>
+                <option>授業展開</option><option>注意点</option><option>その他</option>
+              </select>
+              <div class="search-actions">
+                <button type="submit" id="teaching-note-submit" class="primary-button">検索・再取得</button>
+                <button type="button" id="teaching-note-clear" class="secondary-button">条件をクリア</button>
+              </div>
+            </form>
+            <p id="teaching-note-status" role="status" aria-live="polite"></p>
+            <div id="teaching-note-results"></div>
+            <div id="teaching-note-pagination" class="search-actions" hidden>
+              <button type="button" id="teaching-note-prev" class="secondary-button">前へ</button>
+              <span id="teaching-note-page"></span>
+              <button type="button" id="teaching-note-next" class="secondary-button">次へ</button>
+            </div>
+          </div>
         </section>
 
 
@@ -1896,6 +1921,7 @@
     function showPage(pageName) {
       if (!canLeaveRegisteredEditor()) return;
       if (pageName !== "today") cancelTodayLoad();
+      if (pageName !== "analysis") clearTeachingNoteSearch();
 
       document
         .querySelectorAll(".page")
@@ -1927,6 +1953,7 @@
       if (pageName !== "search" && searchViewerOpen) clearSearchViewer();
       if (pageName === "search") runProblemSearch();
       if (pageName === "home") loadHomeData();
+      if (pageName === "analysis") runTeachingNoteSearch();
     }
 
 
@@ -2077,6 +2104,7 @@
       searchRequest++;
       searchEditChanged = false;
       resetTodaySession();
+      resetTeachingNoteSearch();
       resetPrintSession();
       closeTeachingImport(false);
       closeTeachingPacket(false);
@@ -3955,6 +3983,109 @@
       });
     }
     importUI("notes-refresh").addEventListener("click",loadDurableNotes);
+
+    /* ===== 解答分析：恒久指導メモ横断検索（読取専用） ===== */
+    const noteSearchUI=id=>document.getElementById("teaching-note-"+id);
+    const NOTE_DISPLAY_PAGE=30;
+    let noteSearchRequest=0,noteSearchPage=0,noteSearchMatches=[];
+    function noteSearchBusy(busy){
+      for(const id of ["keyword","type","submit","clear"])noteSearchUI(id).disabled=busy;
+    }
+    function clearTeachingNoteSearch(){
+      noteSearchRequest++;noteSearchPage=0;noteSearchMatches=[];
+      noteSearchUI("results").replaceChildren();
+      noteSearchUI("pagination").hidden=true;
+      noteSearchUI("status").textContent="";
+      noteSearchBusy(false);
+    }
+    function resetTeachingNoteSearch(){
+      clearTeachingNoteSearch();
+      noteSearchUI("keyword").value="";noteSearchUI("type").value="";
+    }
+    function noteSearchNormalize(value){return String(value??"").normalize("NFKC").toLocaleLowerCase("ja");}
+    async function runTeachingNoteSearch(){
+      clearTeachingNoteSearch();
+      const request=noteSearchRequest;
+      const active=()=>request===noteSearchRequest&&document.getElementById("page-analysis").classList.contains("active");
+      const terms=noteSearchNormalize(noteSearchUI("keyword").value).trim().split(/\s+/).filter(Boolean);
+      const type=noteSearchUI("type").value;
+      if(type&&!IMPORT_MEMO_TYPES.includes(type))return;
+      noteSearchBusy(true);noteSearchUI("status").textContent="恒久指導メモを検索しています...";
+      try{
+        const {data:userData,error:userError}=await client.auth.getUser();if(!active())return;
+        const userId=userData?.user?.id;
+        if(userError||!userId)throw new Error("ログインを確認できません。");
+        // 取得対象は本人が保存した恒久メモ。未採用候補のJSONやセッション限定メモは取得しない。
+        const rows=await searchReadRows("math_teaching_notes",DURABLE_COLUMNS,["id"],
+          q=>{q=q.eq("user_id",userId).eq("is_durable",true);return type?q.eq("note_type",type):q;});
+        if(!active())return;
+        const notes=rows.filter(n=>n.user_id===userId&&n.is_durable===true&&(!type||n.note_type===type));
+        const problems=await searchReadByIds("math_problems",
+          "id,user_id,problem_set_id,problem_code,order_no,original_label,primary_field_id,deleted_at",["id"],"id",notes.map(n=>n.problem_id),
+          q=>q.eq("user_id",userId).is("deleted_at",null));
+        if(!active())return;
+        const ownProblems=problems.filter(p=>p.user_id===userId&&!p.deleted_at);
+        const sets=await searchReadByIds("math_problem_sets","id,user_id,set_code,year,source_type,status,deleted_at",["id"],"id",
+          ownProblems.map(p=>p.problem_set_id),q=>q.eq("user_id",userId).eq("status","registered").is("deleted_at",null));
+        if(!active())return;
+        const ownSets=sets.filter(s=>s.user_id===userId&&s.status==="registered"&&!s.deleted_at);
+        const setMap=new Map(ownSets.map(s=>[s.id,s]));
+        const eligible=ownProblems.filter(p=>setMap.has(p.problem_set_id));
+        const problemMap=new Map(eligible.map(p=>[p.id,p]));
+        const [fields,exams]=await Promise.all([
+          searchReadByIds("math_fields","id,name",["id"],"id",eligible.map(p=>p.primary_field_id).filter(Boolean)),
+          searchReadByIds("math_university_exam_details","problem_set_id,university_id",["problem_set_id"],"problem_set_id",
+            ownSets.filter(s=>s.source_type==="大学入試").map(s=>s.id))
+        ]);
+        if(!active())return;
+        const examMap=new Map(exams.map(e=>[e.problem_set_id,e.university_id]));
+        const universities=await searchReadByIds("math_universities","id,name",["id"],"id",exams.map(e=>e.university_id).filter(Boolean));
+        if(!active())return;
+        const fieldMap=searchNameMap(fields),universityMap=searchNameMap(universities);
+        // 検索語は正規化した文字列としてAND一致。SQLのパターン式には組み込まない。
+        const matched=new Map();
+        for(const note of notes){
+          const problem=problemMap.get(note.problem_id);if(!problem)continue;
+          const set=setMap.get(problem.problem_set_id);
+          const result={id:problem.id,problem,set,primary:searchLabel(fieldMap,problem.primary_field_id),
+            university:set.source_type==="大学入試"?searchLabel(universityMap,examMap.get(set.id)):""};
+          const haystack=noteSearchNormalize([note.content,note.note_type,problem.problem_code,printResultTitle(result),
+            printResultSource(result),result.primary].join(" "));
+          if(terms.every(term=>haystack.includes(term)))matched.set(note.id,{note,result});
+        }
+        noteSearchMatches=[...matched.values()].sort((a,b)=>String(b.note.created_at||"").localeCompare(String(a.note.created_at||""))||
+          String(a.note.id).localeCompare(String(b.note.id)));
+        renderTeachingNoteSearch();
+      }catch(_){
+        if(!active())return;
+        noteSearchMatches=[];noteSearchUI("results").replaceChildren();noteSearchUI("pagination").hidden=true;
+        noteSearchUI("status").textContent="指導メモの検索に失敗しました。検索・再取得を押してください。";
+      }finally{if(active())noteSearchBusy(false);}
+    }
+    function renderTeachingNoteSearch(){
+      const area=noteSearchUI("results");area.replaceChildren();
+      const total=noteSearchMatches.length,pages=Math.max(1,Math.ceil(total/NOTE_DISPLAY_PAGE));
+      noteSearchPage=Math.max(0,Math.min(noteSearchPage,pages-1));
+      const start=noteSearchPage*NOTE_DISPLAY_PAGE,end=Math.min(start+NOTE_DISPLAY_PAGE,total);
+      noteSearchUI("status").textContent=total?total+"件（"+(start+1)+"〜"+end+"件を表示）":"条件に一致する恒久指導メモはありません。";
+      noteSearchUI("pagination").hidden=pages<=1;noteSearchUI("page").textContent=(noteSearchPage+1)+" / "+pages;
+      noteSearchUI("prev").disabled=noteSearchPage===0;noteSearchUI("next").disabled=noteSearchPage+1>=pages;
+      for(const {note,result} of noteSearchMatches.slice(start,end)){
+        const card=printElement("article","search-result");card.dataset.noteId=note.id;
+        card.append(printElement("h3","",note.note_type+" ｜ "+printResultTitle(result)),
+          printElement("p","",[searchDataText(result.problem.problem_code),printResultSource(result),"主分野："+result.primary].join(" ｜ ")));
+        const content=printElement("p","",note.content);content.style.whiteSpace="pre-wrap";content.style.overflowWrap="anywhere";card.appendChild(content);
+        const date=new Date(note.created_at);
+        card.appendChild(printElement("small","",Number.isNaN(date.getTime())?"":date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"})));
+        const open=printElement("button","secondary-button","この大問の教材研究・履歴を開く");open.type="button";
+        open.addEventListener("click",()=>openTeachingImport(result,open));
+        card.appendChild(open);area.appendChild(card);
+      }
+    }
+    noteSearchUI("form").addEventListener("submit",event=>{event.preventDefault();runTeachingNoteSearch();});
+    noteSearchUI("clear").addEventListener("click",()=>{resetTeachingNoteSearch();runTeachingNoteSearch();});
+    noteSearchUI("prev").addEventListener("click",()=>{noteSearchPage--;renderTeachingNoteSearch();});
+    noteSearchUI("next").addEventListener("click",()=>{noteSearchPage++;renderTeachingNoteSearch();});
 
     /* ===== 登録済み大問：検索から独立した編集（登録ウィザードは変更しない） ===== */
     const editUI = id => searchUI("edit-"+id);
