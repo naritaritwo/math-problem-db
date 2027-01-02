@@ -527,7 +527,12 @@
     #math-practice-fields{border:0;padding:0;margin:0;min-width:0;}
     #math-practice-fields label{display:block;}
     #math-practice-fields input:not([type=checkbox]),#math-practice-fields select,#math-practice-fields textarea{width:100%;max-width:100%;}
-    #math-practice-status{white-space:pre-wrap;overflow-wrap:anywhere;}
+    #math-practice-status,#math-practice-timer-status{white-space:pre-wrap;overflow-wrap:anywhere;}
+    #math-practice-timer-clock{font-size:clamp(34px,6vw,54px);font-weight:bold;font-variant-numeric:tabular-nums;color:#176b70;}
+    #math-practice-timer-images img{display:block;max-width:100%;height:auto;margin:12px auto;}
+    #math-practice-timer-evaluation{border:0;padding:0;margin:12px 0;min-width:0;}
+    #math-practice-timer-evaluation label{display:block;}
+    #math-practice-timer-evaluation select,#math-practice-timer-evaluation textarea{width:100%;}
     #math-practice-root button:disabled{opacity:.45;cursor:not-allowed;}
     @media print {body.math-practice-active > *{display:none!important;}}
     /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
@@ -682,6 +687,11 @@
 
           </div>
 
+          <div class="card" style="margin-top:18px;">
+            <h2>演習を再開する</h2>
+            <button type="button" class="secondary-button" id="home-practice-resume">進行中の演習を開く</button>
+            <p id="home-practice-resume-status" role="status"></p>
+          </div>
           <div class="card" style="margin-top:18px;">
             <h2>登録状況</h2>
 
@@ -1006,7 +1016,10 @@
         <!-- 今日の問題 -->
         <section id="page-today" class="page">
           <h1 class="page-title">今日の問題</h1>
-
+          <div class="search-actions">
+            <button type="button" class="secondary-button" id="today-practice-resume">進行中の演習を開く</button>
+            <span id="today-practice-resume-status" role="status"></span>
+          </div>
           <div class="card">
             <h2>問題を選ぶ</h2>
             <p>登録済みの問題から、問題画像の切り抜き情報がある大問を分野の偏りを抑えて選びます。</p>
@@ -1991,7 +2004,41 @@
     <div class="card">
       <h2>対象の大問</h2>
       <p id="math-practice-target"></p>
-      <p><small>自分が解いた大問の記録です。今回は所要時間と結果を手入力します。タイマーや答案分析は今後の機能です。</small></p>
+      <p><small>自分が解いた大問の記録です。タイマーまたは手入力で記録できます。</small></p>
+      <section id="math-practice-timer">
+        <h3>演習タイマー</h3>
+        <div id="math-practice-timer-clock">00:00</div>
+        <p id="math-practice-timer-status" role="status" aria-live="polite">状態を確認しています...</p>
+        <p><small>ブラウザを閉じても計測中なら時間は進みます。休憩する場合は一時停止してから閉じてください。表示は目安で、保存にはサーバー時刻を使用します。</small></p>
+        <div class="search-actions">
+          <button type="button" id="math-practice-timer-start" class="primary-button" disabled>演習開始</button>
+          <button type="button" id="math-practice-timer-pause" class="secondary-button" hidden>一時停止</button>
+          <button type="button" id="math-practice-timer-resume" class="primary-button" hidden>再開</button>
+          <button type="button" id="math-practice-timer-end" class="primary-button" hidden>終了して結果を入力</button>
+          <button type="button" id="math-practice-timer-discard" class="secondary-button" hidden>演習を破棄</button>
+          <button type="button" id="math-practice-timer-retry" class="secondary-button" hidden>同じ操作を再試行</button>
+          <button type="button" id="math-practice-timer-refresh" class="secondary-button">状態を再取得</button>
+        </div>
+        <div class="search-actions">
+          <button type="button" id="math-practice-timer-problem" class="secondary-button" disabled>問題画像を表示</button>
+          <button type="button" id="math-practice-timer-hide-images" class="secondary-button" hidden>画像を閉じる</button>
+        </div>
+        <p id="math-practice-timer-image-status" role="status"></p><div id="math-practice-timer-images"></div>
+        <fieldset id="math-practice-timer-evaluation" hidden disabled>
+          <p><strong>計測終了のため一時停止しました。結果を確定してください。</strong></p>
+          <div class="search-grid">
+            <label>結果<select id="math-practice-timer-result"><option value="">選択してください</option><option>完答</option><option>一部正解</option><option>不正解</option><option>白紙</option></select></label>
+            <label>自己評価<select id="math-practice-timer-rating"><option value="">未設定</option><option>余裕</option><option>普通</option><option>苦戦</option><option>解けなかった</option></select></label>
+          </div>
+          <label><input type="checkbox" id="math-practice-timer-hint"> ヒントを見た</label>
+          <label><input type="checkbox" id="math-practice-timer-solution"> 解答を見た</label>
+          <label>メモ（任意）<textarea id="math-practice-timer-notes" rows="3" maxlength="2000"></textarea></label>
+          <div class="search-actions"><button type="button" id="math-practice-timer-finish" class="primary-button">結果を確定・保存</button>
+          <button type="button" id="math-practice-timer-cancel-end" class="secondary-button">結果入力を閉じる（休憩を維持）</button></div>
+        </fieldset>
+      </section>
+      <div id="math-practice-manual">
+      <h3>手入力で演習を記録</h3>
       <fieldset id="math-practice-fields" disabled>
         <div class="search-grid">
           <label>演習終了日時（日本時間）<input type="datetime-local" id="math-practice-finished" required></label>
@@ -2011,6 +2058,7 @@
         <button type="button" id="math-practice-new" class="secondary-button" hidden>新しい演習を記録</button>
       </div>
       <p id="math-practice-status" role="status" aria-live="polite"></p>
+      </div>
     </div>
     <div class="card">
       <div class="math-print-tools">
@@ -2046,6 +2094,7 @@
 
     function showPage(pageName) {
       if (!canLeaveRegisteredEditor()||!canLeavePractice()) return;
+      cancelTimerLaunch();
       if(practiceOpen)closePractice(false);
       if (pageName !== "today") cancelTodayLoad();
       if (pageName !== "analysis") clearTeachingNoteSearch();
@@ -4843,13 +4892,17 @@
       practiceUI("save").textContent="演習結果を記録";practiceUI("new").hidden=true;practiceUI("status").textContent="";
     }
     function canLeavePractice(){
-      if(practiceAttempt?.state==="saving"){alert("演習記録の保存完了をお待ちください。");return false;}
+      if(practiceAttempt?.state==="saving"||timerBusy){alert("演習記録の保存完了をお待ちください。");return false;}
+      if(timerPending&&!confirm("タイマーの操作結果が未確認です。終了せずに戻りますか？ 再開時に状態を再取得してください。"))return false;
+      if(timerEvaluationDirty&&!confirm("未保存の結果入力を破棄しますか？ タイマーの一時停止状態は維持します。"))return false;
+      if(timerOwnActive()&&!timerSnapshot.open_pause_id&&!confirm("タイマーは計測中です。画面を閉じても計測が続きます。戻りますか？"))return false;
       if(practiceAttempt?.state==="unknown")return confirm("保存結果が未確認です。画面を閉じる前に同じ要求IDで再試行できます。閉じた場合は履歴を確認してから新しい記録を作成してください。閉じますか？");
       return !practiceDirty||confirm("未保存の演習記録があります。変更を破棄して戻りますか？");
     }
     function closePractice(restore=true){
       const wasOpen=practiceOpen,button=practiceReturn,scroll=practiceScroll;
       practiceRequest++;practiceHistoryRequest++;practiceOpen=false;practiceTarget=null;practiceReturn=null;
+      resetPracticeTimer();
       practiceRows=[];practicePage=0;practiceUI("history").replaceChildren();practiceUI("history-status").textContent="";
       practiceUI("pagination").hidden=true;practiceUI("refresh").disabled=true;practiceUI("target").textContent="";
       resetPracticeForm();practiceUI("back").disabled=false;practiceUI("root").hidden=true;document.body.classList.remove("math-practice-active");
@@ -4876,7 +4929,7 @@
         const target=await readPracticeTarget(result);if(!practiceActive(request))return;
         practiceTarget=target;
         practiceUI("target").textContent=printResultTitle(target)+" ｜ "+searchDataText(target.problem.problem_code)+" ｜ 基準目安："+searchDataText(target.problem.baseline_minutes,"分");
-        resetPracticeForm();loadPracticeHistory();
+        resetPracticeForm();loadPracticeHistory();refreshPracticeTimer();
       }catch(_){if(practiceActive(request))practiceUI("status").textContent="対象の大問を確認できませんでした。元の画面に戻ってください。";}
     }
     function readPracticeForm(){
@@ -4910,7 +4963,7 @@
       return data;
     }
     async function savePractice(){
-      if(!practiceOpen||!practiceTarget||practiceAttempt&&practiceAttempt.state!=="unknown")return;
+      if(!practiceOpen||!practiceTarget||timerOwnActive()||timerBusy||timerPending||practiceAttempt&&practiceAttempt.state!=="unknown")return;
       const target=practiceTarget,request=practiceRequest;
       let attempt=practiceAttempt;
       if(!attempt){
@@ -4989,6 +5042,216 @@
     practiceUI("prev").addEventListener("click",()=>{practicePage--;renderPracticeHistory();});
     practiceUI("next").addEventListener("click",()=>{practicePage++;renderPracticeHistory();});
     searchUI("viewer-practice").addEventListener("click",()=>openPractice(searchViewerCurrent,searchUI("viewer-practice")));
+
+    /* ===== 永続演習タイマー（本人権限のサーバー関数が状態の正本） ===== */
+    const timerUI=id=>practiceUI("timer-"+id);
+    let timerSnapshot=null,timerReady=false,timerBusy=false,timerPending=null,timerAnchor=0,timerInterval=null;
+    let timerEvaluation=false,timerEvaluationDirty=false,timerImageRequest=0,timerLaunchRequest=0;
+    function timerOwnActive(){return !!practiceTarget&&timerSnapshot?.status==="in_progress"&&timerSnapshot.problem_id===practiceTarget.id;}
+    function timerArgs(action,values={}){
+      return {p_action:action,p_attempt_id:null,p_problem_id:null,p_pause_id:null,p_expected_version:null,
+        p_result:null,p_self_rating:null,p_hint_viewed:false,p_solution_viewed:false,p_notes:null,...values};
+    }
+    function validateTimerSnapshot(data){
+      if(data===null)return null;
+      if(!data||typeof data.attempt_id!=="string"||!data.attempt_id||typeof data.problem_id!=="string"||!data.problem_id||
+        !["in_progress","completed","discarded"].includes(data.status)||typeof data.version!=="string"||!data.version||
+        !Number.isFinite(Date.parse(data.server_now))||!Number.isFinite(Date.parse(data.started_at))||
+        (data.open_pause_id!==null&&typeof data.open_pause_id!=="string")||
+        (data.status==="in_progress"&&(!Number.isSafeInteger(data.elapsed_seconds)||data.elapsed_seconds<0))||
+        (data.status==="completed"&&(!Number.isSafeInteger(data.elapsed_seconds)||data.elapsed_seconds<0||!Number.isFinite(Date.parse(data.finished_at))))||
+        (data.status!=="in_progress"&&data.open_pause_id!==null))throw new Error("タイマーの応答を確認できません。");
+      return data;
+    }
+    async function timerRpc(args){
+      const {data,error}=await client.rpc("math_practice_timer",args);
+      if(error)throw new Error("タイマーの操作を確認できません。");
+      return validateTimerSnapshot(data);
+    }
+    function updateTimerClock(){
+      if(timerBusy||timerPending)return;
+      if(timerSnapshot?.status==="in_progress"&&!timerOwnActive()){timerUI("clock").textContent="—";return;}
+      const base=Number.isSafeInteger(timerSnapshot?.elapsed_seconds)?timerSnapshot.elapsed_seconds:0;
+      const elapsed=base+(timerReady&&!timerBusy&&!timerPending&&timerOwnActive()&&!timerSnapshot.open_pause_id?Math.max(0,Math.floor((performance.now()-timerAnchor)/1000)):0);
+      timerUI("clock").textContent=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
+    }
+    function resetTimerEvaluation(){
+      timerEvaluation=false;timerEvaluationDirty=false;
+      for(const id of ["result","rating","notes"])timerUI(id).value="";
+      timerUI("hint").checked=false;timerUI("solution").checked=false;
+      timerUI("evaluation").hidden=true;timerUI("evaluation").disabled=true;
+    }
+    function cancelTimerLaunch(){
+      timerLaunchRequest++;
+      for(const id of ["home","today"]){document.getElementById(id+"-practice-resume").disabled=false;document.getElementById(id+"-practice-resume-status").textContent="";}
+    }
+    function resetPracticeTimer(){
+      cancelTimerLaunch();timerImageRequest++;
+      if(timerInterval!==null)clearInterval(timerInterval);timerInterval=null;
+      timerSnapshot=null;timerReady=false;timerBusy=false;timerPending=null;timerAnchor=0;
+      resetTimerEvaluation();timerUI("clock").textContent="00:00";timerUI("images").replaceChildren();timerUI("image-status").textContent="";timerUI("hide-images").hidden=true;
+      timerUI("status").textContent="状態を確認しています...";renderPracticeTimer();
+    }
+    function renderPracticeTimer(){
+      const own=timerOwnActive(),active=timerSnapshot?.status==="in_progress",paused=own&&!!timerSnapshot.open_pause_id;
+      const blocked=timerBusy||!timerReady||!!timerPending||!practiceTarget||["saving","unknown"].includes(practiceAttempt?.state);
+      timerUI("start").hidden=!!active;timerUI("start").disabled=blocked;
+      timerUI("pause").hidden=!own||paused;timerUI("pause").disabled=blocked;
+      timerUI("resume").hidden=!paused;timerUI("resume").disabled=blocked;
+      timerUI("end").hidden=!own||timerEvaluation;timerUI("end").disabled=blocked;
+      timerUI("discard").hidden=!own;timerUI("discard").disabled=blocked;
+      timerUI("retry").hidden=!timerPending;timerUI("retry").disabled=timerBusy;
+      timerUI("refresh").disabled=timerBusy||!practiceTarget;
+      timerUI("problem").disabled=!practiceTarget||timerBusy;
+      timerUI("evaluation").hidden=!own||!paused||!timerEvaluation;
+      timerUI("evaluation").disabled=blocked;
+      practiceUI("manual").hidden=!!own||!!timerPending;
+      updateTimerClock();
+    }
+    function adoptTimerSnapshot(state){
+      timerSnapshot=state;timerAnchor=performance.now();timerReady=true;
+      if(!timerOwnActive()||!state.open_pause_id)resetTimerEvaluation();
+      if(timerInterval===null&&practiceOpen)timerInterval=setInterval(updateTimerClock,250);
+    }
+    function describeTimerState(){
+      if(!timerSnapshot)return "進行中の演習はありません。";
+      if(timerSnapshot.status==="completed")return "完了済みの演習です。";
+      if(timerSnapshot.status==="discarded")return "破棄済みの演習です。完了履歴には含みません。";
+      if(!timerOwnActive())return "別の大問で演習中です。ホームまたは今日の問題の「進行中の演習を開く」から再開してください。";
+      return timerSnapshot.open_pause_id?"一時停止中（休憩時間は計測に含みません）。":"計測中です。";
+    }
+    async function refreshPracticeTimer(){
+      if(!practiceOpen||!practiceTarget||timerBusy)return;
+      const request=practiceRequest,target=practiceTarget;
+      const active=()=>practiceActive(request)&&practiceTarget===target;
+      timerBusy=true;timerReady=false;renderPracticeTimer();timerUI("status").textContent="タイマーの状態を確認しています...";
+      try{
+        // 画面を開き直した場合も、保存された進行中の演習を取得する。
+        const state=await timerRpc(timerArgs("get"));if(!active())return;
+        const hadPending=!!timerPending;timerPending=null;adoptTimerSnapshot(state);
+        timerUI("status").textContent=(hadPending?"状態を再取得しました。表示と履歴を確認してください。 ":"")+describeTimerState();
+        if(hadPending)loadPracticeHistory();
+      }catch(_){if(active())timerUI("status").textContent="タイマーの状態を確認できません。再取得してください。手入力の履歴は引き続き利用できます。";}
+      finally{if(active()){timerBusy=false;renderPracticeTimer();}}
+    }
+    function timerActionMatches(state,args){
+      if(!state||state.attempt_id!==args.p_attempt_id||state.problem_id!==args.p_problem_id)return false;
+      switch(args.p_action){
+        case "start":return state.status==="in_progress"&&!state.open_pause_id;
+        case "pause":return state.status==="in_progress"&&state.open_pause_id===args.p_pause_id;
+        case "resume":return state.status==="in_progress"&&!state.open_pause_id;
+        case "finish":return state.status==="completed"&&state.result===args.p_result&&state.self_rating===args.p_self_rating&&
+          state.hint_viewed===args.p_hint_viewed&&state.solution_viewed===args.p_solution_viewed&&state.notes===args.p_notes;
+        case "discard":return state.status==="discarded";
+        default:return false;
+      }
+    }
+    async function runTimerAction(pending){
+      if(!practiceOpen||!practiceTarget||timerBusy||["saving","unknown"].includes(practiceAttempt?.state))return;
+      const target=practiceTarget,request=practiceRequest,args=pending.args;
+      const active=()=>practiceActive(request)&&practiceTarget===target&&timerPending===pending;
+      timerPending=pending;timerBusy=true;renderPracticeTimer();timerUI("status").textContent="タイマーを処理しています...";
+      try{
+        // 応答を失った場合も、同じ操作IDを保持して保存された状態だけを照合する。
+        try{await timerRpc(args);}catch(_){}
+        if(!active())return;
+        const state=await timerRpc(timerArgs("get",{p_attempt_id:args.p_attempt_id}));if(!active())return;
+        if(state?.attempt_id!==args.p_attempt_id||state?.problem_id!==target.id)throw new Error("対象不一致");
+        if(!timerActionMatches(state,args)){
+          // 明示的な失敗・別端末での変更を成功扱いしない。読めた実状態を採用する。
+          adoptTimerSnapshot(state);timerPending=null;
+          timerUI("status").textContent="操作の一致を確認できませんでした。現在の状態を表示します。 "+describeTimerState();
+          if(state.status!=="in_progress")loadPracticeHistory();
+          return;
+        }
+        adoptTimerSnapshot(state);timerPending=null;
+        if(pending.endAfterPause&&timerOwnActive()&&state.open_pause_id)timerEvaluation=true;
+        timerUI("status").textContent=args.p_action==="finish"?"演習結果を保存しました。":args.p_action==="discard"?"演習を破棄しました。完了履歴には含みません。":describeTimerState();
+        if(state.status!=="in_progress"){resetPracticeForm();loadPracticeHistory();}
+      }catch(_){
+        if(active()){
+          timerReady=false;timerUI("status").textContent="操作結果を確認できません。同じ操作を再試行するか、状態を再取得してください。";
+        }
+      }finally{
+        if(practiceActive(request)&&practiceTarget===target){timerBusy=false;renderPracticeTimer();}
+      }
+    }
+    function beginTimerAction(action,extras={},endAfterPause=false){
+      if(!timerReady||timerBusy||timerPending||!practiceTarget||["saving","unknown"].includes(practiceAttempt?.state))return;
+      const active=timerOwnActive();
+      if(action==="start"){
+        if(timerSnapshot?.status==="in_progress")return;
+        if(practiceDirty&&!confirm("未保存の手入力記録を破棄してタイマーを開始しますか？"))return;
+        if(practiceDirty)resetPracticeForm();
+      }else if(!active)return;
+      const args=timerArgs(action,{p_attempt_id:action==="start"?importUuid():timerSnapshot.attempt_id,
+        p_problem_id:practiceTarget.id,p_expected_version:action==="start"?null:timerSnapshot.version,
+        p_pause_id:action==="pause"?importUuid():action==="resume"?timerSnapshot.open_pause_id:null,...extras});
+      runTimerAction({args,endAfterPause});
+    }
+    async function openActivePracticeTimer(button){
+      if(practiceOpen||!canLeaveRegisteredEditor())return;
+      const request=++timerLaunchRequest,status=document.getElementById(button.id+"-status");
+      button.disabled=true;status.textContent="進行中の演習を確認しています...";
+      try{
+        const state=await timerRpc(timerArgs("get"));if(request!==timerLaunchRequest)return;
+        if(!state||state.status!=="in_progress"){status.textContent="進行中の演習はありません。";return;}
+        const {data:userData,error:userError}=await client.auth.getUser();if(request!==timerLaunchRequest)return;
+        if(userError||!userData?.user?.id)throw new Error("ログインを確認できません。");
+        const {data:problem,error}=await client.from("math_problems").select("id,user_id,problem_set_id")
+          .eq("id",state.problem_id).eq("user_id",userData.user.id).is("deleted_at",null).maybeSingle();
+        if(request!==timerLaunchRequest)return;
+        if(error||!problem||problem.id!==state.problem_id||problem.user_id!==userData.user.id)throw new Error("対象の大問を確認できません。");
+        await openPractice({id:problem.id,set:{id:problem.problem_set_id}},button);
+      }catch(_){if(request===timerLaunchRequest)status.textContent="進行中演習を確認できませんでした。再取得してください。";}
+      finally{if(request===timerLaunchRequest)button.disabled=false;}
+    }
+    async function showPracticeProblemImage(){
+      if(!practiceTarget||!practiceOpen)return;
+      const outer=practiceRequest,request=++timerImageRequest,target=practiceTarget;
+      const active=()=>practiceActive(outer)&&request===timerImageRequest&&practiceTarget===target;
+      timerUI("images").replaceChildren();timerUI("image-status").textContent="問題画像を読み込んでいます...";
+      timerUI("hide-images").hidden=false;
+      try{
+        const groups=await loadPrintQuestion(target,["problem"],active);if(!active()||!groups)return;
+        if(!groups.problem.length)throw new Error("問題画像なし");
+        for(const crop of groups.problem){const image=document.createElement("img");image.src=crop.src;image.alt="この大問の問題画像";timerUI("images").appendChild(image);}
+        timerUI("image-status").textContent="";
+      }catch(_){if(active())timerUI("image-status").textContent="問題画像を表示できません。原本や通信を確認してください。";}
+    }
+    timerUI("start").addEventListener("click",()=>beginTimerAction("start"));
+    timerUI("pause").addEventListener("click",()=>beginTimerAction("pause"));
+    timerUI("resume").addEventListener("click",()=>{
+      if(timerEvaluationDirty&&!confirm("結果入力を破棄して計測を再開しますか？"))return;
+      beginTimerAction("resume");
+    });
+    timerUI("end").addEventListener("click",()=>{
+      if(!timerOwnActive()||timerBusy||!timerReady||timerPending)return;
+      if(timerSnapshot.open_pause_id){timerEvaluation=true;renderPracticeTimer();}
+      else beginTimerAction("pause",{},true);
+    });
+    timerUI("evaluation").addEventListener("input",()=>{timerEvaluationDirty=true;});
+    timerUI("evaluation").addEventListener("change",()=>{timerEvaluationDirty=true;});
+    timerUI("cancel-end").addEventListener("click",()=>{
+      if(!timerEvaluationDirty||confirm("未保存の結果入力を破棄しますか？")){resetTimerEvaluation();renderPracticeTimer();}
+    });
+    timerUI("finish").addEventListener("click",()=>{
+      if(!timerOwnActive()||!timerEvaluation||!timerSnapshot.open_pause_id)return;
+      const result=timerUI("result").value,rating=timerUI("rating").value,notes=timerUI("notes").value;
+      if(!PRACTICE_RESULTS.includes(result)||rating&&!PRACTICE_RATINGS.includes(rating)||notes.length>2000||notes.includes("\u0000")){
+        timerUI("status").textContent="結果・自己評価・メモの内容を確認してください。";return;
+      }
+      if(!confirm("演習結果を確定して履歴を1件保存しますか？"))return;
+      beginTimerAction("finish",{p_result:result,p_self_rating:rating||null,p_hint_viewed:timerUI("hint").checked,
+        p_solution_viewed:timerUI("solution").checked,p_notes:notes.trim()?notes:null});
+    });
+    timerUI("discard").addEventListener("click",()=>{if(confirm("進行中の演習を破棄しますか？ 不正解や白紙として記録されません。"))beginTimerAction("discard");});
+    timerUI("retry").addEventListener("click",()=>{if(timerPending)runTimerAction(timerPending);});
+    timerUI("refresh").addEventListener("click",refreshPracticeTimer);
+    timerUI("problem").addEventListener("click",showPracticeProblemImage);
+    timerUI("hide-images").addEventListener("click",()=>{timerImageRequest++;timerUI("images").replaceChildren();timerUI("image-status").textContent="";timerUI("hide-images").hidden=true;});
+    for(const id of ["home","today"])document.getElementById(id+"-practice-resume").addEventListener("click",event=>openActivePracticeTimer(event.currentTarget));
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden&&practiceOpen&&timerOwnActive()&&!timerBusy&&!timerPending)refreshPracticeTimer();});
 
     /* ===== 今日の問題：履歴に依存しない登録済み大問の選出 ===== */
     const todayUI = id=>document.getElementById("today-"+id);
