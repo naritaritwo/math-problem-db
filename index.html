@@ -519,6 +519,17 @@
     .teaching-import-row label {display:block;}
     #math-import-history-raw {white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;}
     @media print {body.math-import-active > * {display:none!important;}}
+    /* ===== 大問別の演習記録 ===== */
+    #math-practice-root[hidden],#math-practice-root [hidden]{display:none!important;}
+    body.math-practice-active #app,body.math-practice-active #login-screen{display:none!important;}
+    #math-practice-root{max-width:900px;margin:auto;padding:20px;}
+    #math-practice-root .card{margin-top:16px;}
+    #math-practice-fields{border:0;padding:0;margin:0;min-width:0;}
+    #math-practice-fields label{display:block;}
+    #math-practice-fields input:not([type=checkbox]),#math-practice-fields select,#math-practice-fields textarea{width:100%;max-width:100%;}
+    #math-practice-status{white-space:pre-wrap;overflow-wrap:anywhere;}
+    #math-practice-root button:disabled{opacity:.45;cursor:not-allowed;}
+    @media print {body.math-practice-active > *{display:none!important;}}
     /* ===== 登録済み大問の編集：閲覧画像と編集欄を並べる ===== */
     #search-edit-panel[hidden],#search-text-panel[hidden] { display:none!important; }
     #search-viewer-layout.editing {
@@ -813,6 +824,7 @@
               <button type="button" id="search-viewer-print" class="primary-button">この1題を印刷</button>
               <button type="button" id="search-viewer-edit" class="secondary-button">大問情報を編集</button>
               <button type="button" id="search-viewer-text" class="secondary-button" disabled>検索用テキストを編集</button>
+              <button type="button" id="search-viewer-practice" class="secondary-button" disabled>演習記録・履歴</button>
               <button type="button" id="search-viewer-similar" class="secondary-button" disabled>類題検索</button>
               <button type="button" id="search-viewer-teaching" class="secondary-button" disabled>解答例から教材研究</button>
               <button type="button" id="search-viewer-import" class="secondary-button" disabled>分析結果を確認</button>
@@ -1971,6 +1983,50 @@
     </div>
   </div>
 
+  <div id="math-practice-root" hidden>
+    <header class="math-print-header">
+      <h1>演習記録・履歴</h1>
+      <button type="button" id="math-practice-back" class="secondary-button">← 元の画面へ戻る</button>
+    </header>
+    <div class="card">
+      <h2>対象の大問</h2>
+      <p id="math-practice-target"></p>
+      <p><small>自分が解いた大問の記録です。今回は所要時間と結果を手入力します。タイマーや答案分析は今後の機能です。</small></p>
+      <fieldset id="math-practice-fields" disabled>
+        <div class="search-grid">
+          <label>演習終了日時（日本時間）<input type="datetime-local" id="math-practice-finished" required></label>
+          <label>実際に解いた時間（分）<input type="number" id="math-practice-minutes" min="0" max="1440" step="1" placeholder="例：15"></label>
+          <label>秒（任意）<input type="number" id="math-practice-seconds" min="0" max="59" step="1" placeholder="例：30"></label>
+          <label>結果<select id="math-practice-result" required><option value="">選択してください</option><option>完答</option><option>一部正解</option><option>不正解</option><option>白紙</option></select></label>
+          <label>自己評価（任意）<select id="math-practice-rating"><option value="">未設定</option><option>余裕</option><option>普通</option><option>苦戦</option><option>解けなかった</option></select></label>
+        </div>
+        <label><input type="checkbox" id="math-practice-hint"> ヒントを見た</label>
+        <label><input type="checkbox" id="math-practice-solution"> 解答を見た</label>
+        <label for="math-practice-notes">メモ（任意・2000文字まで）</label>
+        <textarea id="math-practice-notes" rows="3" maxlength="2000"></textarea>
+        <p><small>開始日時は終了日時から入力した所要時間を引いた値として記録します。休憩時間は所要時間に含めないでください。生徒の個人情報は入力しないでください。</small></p>
+      </fieldset>
+      <div class="search-actions">
+        <button type="button" id="math-practice-save" class="primary-button" disabled>演習結果を記録</button>
+        <button type="button" id="math-practice-new" class="secondary-button" hidden>新しい演習を記録</button>
+      </div>
+      <p id="math-practice-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="card">
+      <div class="math-print-tools">
+        <div><h2>この大問の演習履歴</h2><p id="math-practice-history-status" role="status" aria-live="polite"></p></div>
+        <button type="button" id="math-practice-refresh" class="secondary-button" disabled>履歴を再取得</button>
+      </div>
+      <p><small>完了済みの記録のみ表示します。破棄済み・進行中・削除済みは集計しません。</small></p>
+      <div id="math-practice-history"></div>
+      <div id="math-practice-pagination" class="search-actions" hidden>
+        <button type="button" id="math-practice-prev" class="secondary-button">前のページ</button>
+        <span id="math-practice-page"></span>
+        <button type="button" id="math-practice-next" class="secondary-button">次のページ</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script>
@@ -1989,7 +2045,8 @@
     /* ===== 画面切替 ===== */
 
     function showPage(pageName) {
-      if (!canLeaveRegisteredEditor()) return;
+      if (!canLeaveRegisteredEditor()||!canLeavePractice()) return;
+      if(practiceOpen)closePractice(false);
       if (pageName !== "today") cancelTodayLoad();
       if (pageName !== "analysis") clearTeachingNoteSearch();
 
@@ -2178,6 +2235,7 @@
       searchEditChanged = false;
       resetTodaySession();
       resetTeachingNoteSearch();
+      closePractice(false);
       resetPrintSession();
       closeTeachingImport(false);
       closeTeachingPacket(false);
@@ -2480,6 +2538,8 @@
         importButton.type="button";importButton.className="secondary-button";importButton.style.marginLeft="8px";importButton.textContent="分析結果を確認";
         importButton.addEventListener("click",()=>openTeachingImport(result,importButton));
         card.appendChild(importButton);
+        const practiceButton=printElement("button","secondary-button","演習記録・履歴");practiceButton.type="button";practiceButton.style.marginLeft="8px";
+        practiceButton.addEventListener("click",()=>openPractice(result,practiceButton));card.appendChild(practiceButton);
         const printLabel = printElement("label","search-print-select");
         const printCheck = document.createElement("input");
         printCheck.type = "checkbox";
@@ -2567,6 +2627,7 @@
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
       searchUI("viewer-text").disabled = true;
+      searchUI("viewer-practice").disabled = true;
       searchUI("viewer-similar").disabled = true;
       searchUI("viewer-teaching").disabled = true;
       searchUI("viewer-import").disabled = true;
@@ -2690,6 +2751,7 @@
       searchUI("viewer-print").disabled = true;
       searchUI("viewer-edit").disabled = true;
       searchUI("viewer-text").disabled = true;
+      searchUI("viewer-practice").disabled = true;
       searchUI("viewer-similar").disabled = true;
       searchUI("viewer-teaching").disabled = true;
       searchUI("viewer-import").disabled = true;
@@ -2747,6 +2809,7 @@
         searchUI("viewer-print").disabled = false;
         searchUI("viewer-edit").disabled = false;
         searchUI("viewer-text").disabled = false;
+        searchUI("viewer-practice").disabled = false;
         searchUI("viewer-similar").disabled = false;
         searchUI("viewer-teaching").disabled = false;
         searchUI("viewer-import").disabled = false;
@@ -2822,7 +2885,7 @@
     function setSimilarShowing(show) {
       similarShowing=show;
       similarUI("panel").hidden=!show;
-      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-text","viewer-similar","viewer-teaching","viewer-import"])
+      for(const id of ["viewer-title","viewer-meta","viewer-navigation","viewer-layout","viewer-print","viewer-edit","viewer-text","viewer-practice","viewer-similar","viewer-teaching","viewer-import"])
         searchUI(id).hidden=show;
       searchUI("viewer-similar-return").hidden=show||!similarSession;
     }
@@ -4758,6 +4821,175 @@
       ocrUI("status").textContent="選択した候補を入力欄に反映しました。原本を見ながら修正・確認し、保存してください。";
     });
 
+    /* ===== 大問別の演習履歴：手動記録（既存行は変更しない） ===== */
+    const practiceUI=id=>document.getElementById("math-practice-"+id);
+    const PRACTICE_RESULTS=["完答","一部正解","不正解","白紙"],PRACTICE_RATINGS=["余裕","普通","苦戦","解けなかった"];
+    const PRACTICE_COLUMNS="id,user_id,problem_id,status,started_at,finished_at,elapsed_seconds,result,self_rating,hint_viewed,solution_viewed,notes,deleted_at";
+    const PRACTICE_PAGE_SIZE=20;
+    let practiceOpen=false,practiceRequest=0,practiceHistoryRequest=0,practiceTarget=null,practiceReturn=null,practiceScroll=0;
+    let practiceDirty=false,practiceAttempt=null,practiceRows=[],practicePage=0;
+    const practiceActive=request=>practiceOpen&&request===practiceRequest;
+    function practiceJstValue(now){
+      const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",
+        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
+      return parts.year+"-"+parts.month+"-"+parts.day+"T"+parts.hour+":"+parts.minute;
+    }
+    function resetPracticeForm(){
+      practiceAttempt=null;practiceDirty=false;
+      practiceUI("finished").value=practiceJstValue(new Date());
+      for(const id of ["minutes","seconds","result","rating","notes"])practiceUI(id).value="";
+      practiceUI("hint").checked=false;practiceUI("solution").checked=false;
+      practiceUI("fields").disabled=!practiceTarget;practiceUI("save").disabled=!practiceTarget;
+      practiceUI("save").textContent="演習結果を記録";practiceUI("new").hidden=true;practiceUI("status").textContent="";
+    }
+    function canLeavePractice(){
+      if(practiceAttempt?.state==="saving"){alert("演習記録の保存完了をお待ちください。");return false;}
+      if(practiceAttempt?.state==="unknown")return confirm("保存結果が未確認です。画面を閉じる前に同じ要求IDで再試行できます。閉じた場合は履歴を確認してから新しい記録を作成してください。閉じますか？");
+      return !practiceDirty||confirm("未保存の演習記録があります。変更を破棄して戻りますか？");
+    }
+    function closePractice(restore=true){
+      const wasOpen=practiceOpen,button=practiceReturn,scroll=practiceScroll;
+      practiceRequest++;practiceHistoryRequest++;practiceOpen=false;practiceTarget=null;practiceReturn=null;
+      practiceRows=[];practicePage=0;practiceUI("history").replaceChildren();practiceUI("history-status").textContent="";
+      practiceUI("pagination").hidden=true;practiceUI("refresh").disabled=true;practiceUI("target").textContent="";
+      resetPracticeForm();practiceUI("back").disabled=false;practiceUI("root").hidden=true;document.body.classList.remove("math-practice-active");
+      if(wasOpen&&restore){if(button?.isConnected)button.focus({preventScroll:true});window.scrollTo(0,scroll);}
+    }
+    async function readPracticeTarget(result){
+      const {data:userData,error:userError}=await client.auth.getUser(),userId=userData?.user?.id;
+      if(userError||!userId)throw new Error("ログインを確認できません。");
+      const {data:problem,error:problemError}=await client.from("math_problems").select("id,user_id,problem_set_id,problem_code,order_no,original_label,baseline_minutes")
+        .eq("id",result.id).eq("problem_set_id",result.set.id).eq("user_id",userId).is("deleted_at",null).maybeSingle();
+      if(problemError||!problem||problem.id!==result.id||problem.user_id!==userId||problem.problem_set_id!==result.set.id)throw new Error("本人の大問を確認できません。");
+      const {data:set,error:setError}=await client.from("math_problem_sets").select("id,user_id,set_code,year,source_type,status")
+        .eq("id",problem.problem_set_id).eq("user_id",userId).eq("status","registered").is("deleted_at",null).maybeSingle();
+      if(setError||!set||set.id!==problem.problem_set_id||set.user_id!==userId||set.status!=="registered")throw new Error("登録済みの問題セットを確認できません。");
+      return {id:problem.id,problem,set,userId};
+    }
+    async function openPractice(result,button){
+      if(!result||practiceOpen||printOpen||importOpen||teachingOpen||!canLeaveRegisteredEditor())return;
+      closeRegisteredEditor();closePractice(false);const request=++practiceRequest;
+      practiceOpen=true;practiceReturn=button;practiceScroll=window.scrollY||0;
+      practiceUI("root").hidden=false;document.body.classList.add("math-practice-active");
+      practiceUI("target").textContent="対象の大問を確認しています...";window.scrollTo(0,0);practiceUI("back").focus();
+      try{
+        const target=await readPracticeTarget(result);if(!practiceActive(request))return;
+        practiceTarget=target;
+        practiceUI("target").textContent=printResultTitle(target)+" ｜ "+searchDataText(target.problem.problem_code)+" ｜ 基準目安："+searchDataText(target.problem.baseline_minutes,"分");
+        resetPracticeForm();loadPracticeHistory();
+      }catch(_){if(practiceActive(request))practiceUI("status").textContent="対象の大問を確認できませんでした。元の画面に戻ってください。";}
+    }
+    function readPracticeForm(){
+      const duration=(id,max)=>{
+        const control=practiceUI(id),raw=control.value;
+        if(control.validity.badInput||raw&&!/^\d+$/.test(raw)||raw&&(!Number.isSafeInteger(Number(raw))||Number(raw)<0||Number(raw)>max))throw new Error("所要時間は分・秒を整数で入力してください。");
+        return Number(raw||0);
+      };
+      if(!practiceUI("minutes").value&&!practiceUI("seconds").value)throw new Error("所要時間を入力してください。");
+      const elapsed=duration("minutes",1440)*60+duration("seconds",59);
+      if(elapsed>86400)throw new Error("所要時間は24時間以内にしてください。");
+      const finish=practiceUI("finished").value;
+      if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(finish))throw new Error("終了日時を入力してください。");
+      const finishedAt=Date.parse(finish+":00+09:00");
+      if(!Number.isFinite(finishedAt)||practiceJstValue(new Date(finishedAt))!==finish||finishedAt>Date.now())throw new Error("終了日時は実在する過去または現在の日本時間を入力してください。");
+      const result=practiceUI("result").value,rating=practiceUI("rating").value,notes=practiceUI("notes").value;
+      if(!PRACTICE_RESULTS.includes(result))throw new Error("結果を選択してください。");
+      if(rating&&!PRACTICE_RATINGS.includes(rating))throw new Error("自己評価が不正です。");
+      if(notes.length>2000||notes.includes("\u0000"))throw new Error("メモは2000文字以内で入力してください。");
+      return {status:"completed",started_at:new Date(finishedAt-elapsed*1000).toISOString(),finished_at:new Date(finishedAt).toISOString(),
+        elapsed_seconds:elapsed,result,self_rating:rating||null,hint_viewed:practiceUI("hint").checked,solution_viewed:practiceUI("solution").checked,notes:notes.trim()?notes:null};
+    }
+    function practiceRecordMatches(row,payload){
+      return !!row&&!row.deleted_at&&Object.entries(payload).every(([key,value])=>
+        key==="started_at"||key==="finished_at"?Date.parse(row[key])===Date.parse(value):row[key]===value);
+    }
+    async function readPracticeRecord(payload){
+      const {data,error}=await client.from("math_practice_attempts").select(PRACTICE_COLUMNS)
+        .eq("id",payload.id).eq("user_id",payload.user_id).eq("problem_id",payload.problem_id).is("deleted_at",null).maybeSingle();
+      if(error)throw new Error("演習記録の照合に失敗しました。");
+      return data;
+    }
+    async function savePractice(){
+      if(!practiceOpen||!practiceTarget||practiceAttempt&&practiceAttempt.state!=="unknown")return;
+      const target=practiceTarget,request=practiceRequest;
+      let attempt=practiceAttempt;
+      if(!attempt){
+        let values;try{values=readPracticeForm();}catch(error){practiceUI("status").textContent=error.message;return;}
+        if(!confirm("この大問に完了済みの演習記録を1件追加しますか？"))return;
+        attempt={payload:{id:importUuid(),user_id:target.userId,problem_id:target.id,...values},state:"ready"};
+        practiceAttempt=attempt;
+      }
+      const active=()=>practiceActive(request)&&practiceTarget===target&&practiceAttempt===attempt;
+      attempt.state="saving";practiceUI("fields").disabled=true;practiceUI("save").disabled=true;practiceUI("back").disabled=true;
+      practiceUI("refresh").disabled=true;practiceHistoryRequest++;
+      practiceUI("status").textContent="演習記録を保存しています...";
+      try{
+        const fresh=await readPracticeTarget(target);if(!active())return;
+        if(fresh.userId!==target.userId||fresh.id!==target.id)throw new Error("対象が一致しません。");
+        let old=await readPracticeRecord(attempt.payload);if(!active())return;
+        // 同じ要求IDで照合してから追加。既存の記録を更新・削除しない。
+        if(!old){
+          try{await client.from("math_practice_attempts").insert(attempt.payload);}catch(_){}
+          if(!active())return;
+          old=await readPracticeRecord(attempt.payload);if(!active())return;
+        }
+        if(!practiceRecordMatches(old,attempt.payload))throw new Error("保存結果が一致しません。");
+        attempt.state="saved";practiceDirty=false;
+        practiceUI("save").textContent="記録済み";practiceUI("new").hidden=false;
+        practiceUI("status").textContent="演習記録を保存しました。履歴から確認できます。";
+        await loadPracticeHistory();
+      }catch(_){
+        if(!active())return;
+        attempt.state="unknown";
+        practiceUI("save").textContent="同じ要求IDで再試行";
+        practiceUI("status").textContent="保存結果を確認できませんでした。同じ要求IDで再試行してください。閉じる場合は履歴を確認してから新しい記録を作成してください。";
+      }finally{if(active()){practiceUI("back").disabled=false;practiceUI("refresh").disabled=false;practiceUI("save").disabled=attempt.state==="saved";}}
+    }
+    async function loadPracticeHistory(){
+      if(!practiceOpen||!practiceTarget)return;
+      const target=practiceTarget,outer=practiceRequest,request=++practiceHistoryRequest;
+      const active=()=>practiceActive(outer)&&request===practiceHistoryRequest&&target===practiceTarget;
+      practiceRows=[];practicePage=0;practiceUI("history").replaceChildren();practiceUI("pagination").hidden=true;
+      practiceUI("refresh").disabled=true;practiceUI("history-status").textContent="演習履歴を読み込んでいます...";
+      try{
+        const rows=await searchReadRows("math_practice_attempts",PRACTICE_COLUMNS,["id"],
+          q=>q.eq("problem_id",target.id).eq("user_id",target.userId).eq("status","completed").is("deleted_at",null));
+        if(!active())return;
+        practiceRows=rows.filter(row=>row.problem_id===target.id&&row.user_id===target.userId&&row.status==="completed"&&!row.deleted_at)
+          .sort((a,b)=>(Date.parse(b.finished_at)||0)-(Date.parse(a.finished_at)||0)||String(a.id).localeCompare(String(b.id)));
+        renderPracticeHistory();
+      }catch(_){if(active())practiceUI("history-status").textContent="演習履歴を取得できませんでした。再取得してください。";}
+      finally{if(active())practiceUI("refresh").disabled=false;}
+    }
+    function renderPracticeHistory(){
+      const area=practiceUI("history");area.replaceChildren();
+      const total=practiceRows.length,pages=Math.max(1,Math.ceil(total/PRACTICE_PAGE_SIZE));
+      practicePage=Math.max(0,Math.min(practicePage,pages-1));
+      practiceUI("history-status").textContent=total?total+"件の完了済み演習":"完了済みの演習記録はありません。";
+      practiceUI("pagination").hidden=pages<=1;practiceUI("page").textContent=(practicePage+1)+" / "+pages;
+      practiceUI("prev").disabled=practicePage===0;practiceUI("next").disabled=practicePage+1>=pages;
+      for(const row of practiceRows.slice(practicePage*PRACTICE_PAGE_SIZE,(practicePage+1)*PRACTICE_PAGE_SIZE)){
+        const article=printElement("article","search-result");article.dataset.attemptId=row.id;
+        const time=row.elapsed_seconds;
+        const duration=time!=null&&Number.isInteger(time)&&time>=0?Math.floor(time/60)+"分"+(time%60)+"秒":"未設定";
+        const date=new Date(row.finished_at);
+        article.append(printElement("h3","",row.finished_at&&!Number.isNaN(date.getTime())?date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"終了日時未設定"),
+          printElement("p","",["所要時間："+duration,"結果："+searchDataText(row.result),"自己評価："+searchDataText(row.self_rating)].join(" ｜ ")),
+          printElement("p","",["ヒント："+(row.hint_viewed?"見た":"見ていない"),"解答："+(row.solution_viewed?"見た":"見ていない")].join(" ｜ ")));
+        if(row.notes){const note=printElement("p","",row.notes);note.style.whiteSpace="pre-wrap";note.style.overflowWrap="anywhere";article.appendChild(note);}
+        area.appendChild(article);
+      }
+    }
+    practiceUI("fields").addEventListener("input",()=>{if(practiceTarget&&!practiceAttempt)practiceDirty=true;});
+    practiceUI("fields").addEventListener("change",()=>{if(practiceTarget&&!practiceAttempt)practiceDirty=true;});
+    practiceUI("back").addEventListener("click",()=>{if(canLeavePractice())closePractice();});
+    practiceUI("save").addEventListener("click",savePractice);
+    practiceUI("new").addEventListener("click",()=>{if(practiceAttempt?.state==="saved")resetPracticeForm();});
+    practiceUI("refresh").addEventListener("click",loadPracticeHistory);
+    practiceUI("prev").addEventListener("click",()=>{practicePage--;renderPracticeHistory();});
+    practiceUI("next").addEventListener("click",()=>{practicePage++;renderPracticeHistory();});
+    searchUI("viewer-practice").addEventListener("click",()=>openPractice(searchViewerCurrent,searchUI("viewer-practice")));
+
     /* ===== 今日の問題：履歴に依存しない登録済み大問の選出 ===== */
     const todayUI = id=>document.getElementById("today-"+id);
     let todayRequest = 0;
@@ -4971,7 +5203,10 @@
         swap.disabled=todayBusy||!alternatives[index];
         if(!alternatives[index]&&todaySelectionChoice.kind==="time")swap.title="指定時間内に収まる別の大問がありません。";
         swap.addEventListener("click",()=>swapTodayQuestion(index));
-        row.append(badge,info,swap);area.appendChild(row);
+        const actions=document.createElement("div");actions.className="search-actions";
+        const practiceButton=printElement("button","secondary-button","演習記録・履歴");practiceButton.type="button";practiceButton.disabled=todayBusy;
+        practiceButton.addEventListener("click",()=>openPractice(result,practiceButton));
+        actions.append(swap,practiceButton);row.append(badge,info,actions);area.appendChild(row);
       });
       if(todaySelected.length&&!alternative&&!todayBusy){
         const p=document.createElement("p");p.className="today-reason";
