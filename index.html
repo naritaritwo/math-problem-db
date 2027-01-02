@@ -708,8 +708,22 @@
           <h1 class="page-title">問題検索</h1>
           <div id="search-list-view">
           <div class="card">
-            <h2>条件検索</h2>
+            <h2>キーワード・条件検索</h2>
             <p>登録済みの大問が対象です。空欄の条件は指定しません。</p>
+            <label for="search-keyword">キーワード（空白区切りですべて一致）</label>
+            <input id="search-keyword" type="search" maxlength="200" placeholder="例：漸化式 一般項">
+            <div class="search-grid">
+              <label>キーワードの対象
+                <select id="search-keyword-scope">
+                  <option value="all">問題文・解答文・登録情報</option>
+                  <option value="problem">問題文のみ</option>
+                  <option value="solution">解答文のみ</option>
+                  <option value="metadata">登録情報・タグ（別名を含む）</option>
+                </select>
+              </label>
+              <label><input type="checkbox" id="search-keyword-confirmed"> テキストは確認済みのみ</label>
+            </div>
+            <p><small>登録済みテキスト・タグ等を文字一致で探します。画像のみの問題はテキスト検索の対象外です。数式は入力された文字列を検索し、式の数学的同値性は判定しません。</small></p>
             <div class="search-grid">
               <label>出典種別
                 <select id="search-source">
@@ -774,6 +788,7 @@
           <div class="card">
             <h2>検索結果</h2>
             <p id="search-status" role="status" aria-live="polite">検索条件を指定してください。</p>
+            <p id="search-keyword-coverage" role="status"></p>
             <div class="search-actions" aria-label="印刷する問題を選択">
               <span id="search-print-count" role="status">0題選択</span>
               <button type="button" id="search-print-open" class="primary-button" disabled>選択した問題を印刷</button>
@@ -2079,6 +2094,8 @@
       const value = id => searchUI(id).value;
       const checked = id => Array.from(searchUI(id).querySelectorAll("input:checked"), input => input.value);
       return {
+        keyword: value("keyword"), keywordScope: value("keyword-scope"),
+        keywordConfirmed: searchUI("keyword-confirmed").checked,
         source: value("source"), year: value("year"),
         university: value("university"), field: value("field"),
         fieldScope: value("field-scope"), middle: value("middle-category"),
@@ -2099,6 +2116,7 @@
       searchPage = 0;
       searchUI("results").replaceChildren();
       searchUI("pagination").hidden = true;
+      searchUI("keyword-coverage").textContent="";
     }
     function resetSearchSession() {
       searchRequest++;
@@ -2116,6 +2134,7 @@
         searchUI(id).replaceChildren(new Option("すべて", ""));
       }
       for (const id of ["content-tags", "method-tags"]) searchUI(id).textContent = "読み込み前";
+      resetProblemKeyword();
       searchUI("source").value = "";
       searchUI("year").value = "";
       searchUI("difficulty").value = "";
@@ -2146,14 +2165,22 @@
       setSearchBusy(true);
       searchUI("status").textContent = "登録済みの大問を検索しています...";
       try {
+        const keywordTerms=problemKeywordNormalize(criteria.keyword).trim().split(/\s+/).filter(Boolean);
+        let keywordUser=null;
+        if(keywordTerms.length){
+          if(!["all","problem","solution","metadata"].includes(criteria.keywordScope))throw new Error("検索対象が不正です。");
+          const {data,error}=await client.auth.getUser();if(request!==searchRequest)return;
+          keywordUser=data?.user?.id;if(error||!keywordUser)throw new Error("ログインを確認できません。");
+        }
         const [universities, fields, middleCategories, contentTags, methodTags, sets] = await Promise.all([
           searchReadRows("math_universities", "id, name", ["id"]),
           searchReadRows("math_fields", "id, name", ["id"]),
           searchReadRows("math_middle_categories", "id, name", ["id"]),
-          searchReadRows("math_content_tags", "id, name", ["id"]),
-          searchReadRows("math_method_tags", "id, name", ["id"]),
+          searchReadRows("math_content_tags", "id, name", ["id"],q=>keywordUser?q.eq("user_id",keywordUser):q),
+          searchReadRows("math_method_tags", "id, name", ["id"],q=>keywordUser?q.eq("user_id",keywordUser):q),
           searchReadRows("math_problem_sets", "id, set_code, year, source_type, needs_review", ["id"], query => {
             query = query.eq("status", "registered").is("deleted_at", null);
+            if(keywordUser)query=query.eq("user_id",keywordUser);
             if (criteria.source) query = query.eq("source_type", criteria.source);
             if (criteria.year) query = query.eq("year", Number(criteria.year));
             return query;
@@ -2180,7 +2207,9 @@
         const setMap = new Map(selectedSets.map(set => [set.id,set]));
         const problems = await searchReadByIds("math_problems",
           "id, problem_set_id, problem_code, order_no, original_label, primary_field_id, middle_category_id, difficulty_level, score, baseline_minutes, needs_review",
-          ["id"], "problem_set_id", selectedSets.map(s=>s.id), query=>query.is("deleted_at", null));
+          ["id"], "problem_set_id", selectedSets.map(s=>s.id), query=>{
+            query=query.is("deleted_at",null);return keywordUser?query.eq("user_id",keywordUser):query;
+          });
         if (request !== searchRequest) return;
         const ids = problems.map(problem=>problem.id);
         const [relatedRows, contentRows, methodRows] = await Promise.all([
@@ -2234,6 +2263,12 @@
             method:method.map(id=>searchLabel(names.method,id))
           });
         }
+        if(keywordTerms.length){
+          const filtered=await filterProblemKeywords([...results.values()],criteria,keywordTerms,keywordUser,contentMap,methodMap,names,()=>request===searchRequest);
+          if(request!==searchRequest||!filtered)return;
+          for(const id of results.keys())if(!filtered.ids.has(id))results.delete(id);
+          searchUI("keyword-coverage").textContent=filtered.coverage;
+        }
         searchMatches = [...results.values()].sort((a,b) =>
           (Number(b.set.year)||0) - (Number(a.set.year)||0) ||
           String(a.set.set_code||"").localeCompare(String(b.set.set_code||""),"ja",{numeric:true}) ||
@@ -2248,6 +2283,62 @@
       } finally {
         if (request === searchRequest) setSearchBusy(false);
       }
+    }
+
+    // キーワードの正規化は表記ゆれを吸収するだけで、数式を評価・変形しない。
+    function problemKeywordNormalize(value){return String(value??"").normalize("NFKC").toLocaleLowerCase("ja").replace(/\s+/g," ");}
+    function resetProblemKeyword(){
+      searchUI("keyword").value="";searchUI("keyword-scope").value="all";searchUI("keyword-confirmed").checked=false;
+    }
+    function problemTextEligible(row,role,confirmedOnly){
+      const status=row?.[role+"_text_status"],value=row?.[role+"_text"];
+      return typeof value==="string"&&Boolean(value.trim())&&(status==="確認済み"||(!confirmedOnly&&status==="未確認"));
+    }
+    async function filterProblemKeywords(results,criteria,terms,userId,contentMap,methodMap,names,active){
+      const scope=criteria.keywordScope,includeMetadata=scope==="all"||scope==="metadata";
+      const roles=scope==="all"?["problem","solution"]:scope==="problem"?["problem"]:scope==="solution"?["solution"]:[];
+      const tagIds=(map,master)=>[...new Set(results.flatMap(r=>[...(map.get(r.id)||[])].filter(id=>master.has(id))))];
+      // 条件検索で絞り込んだ大問だけを対象に、必要な列だけ読み出す。
+      // 別名は本人に見える親タグのIDに限定。本文や別名を条件検索だけのときに取得しない。
+      const textColumns=["id","problem_set_id",...roles.flatMap(role=>[role+"_text",role+"_text_status"])].join(",");
+      const [texts,contentAliases,methodAliases]=await Promise.all([
+        roles.length?searchReadByIds("math_problems",textColumns,["id"],"id",results.map(r=>r.id),
+          q=>q.eq("user_id",userId).is("deleted_at",null)):Promise.resolve([]),
+        includeMetadata?searchReadByIds("math_content_tag_aliases","id,content_tag_id,alias",["id"],"content_tag_id",
+          tagIds(contentMap,names.content)):Promise.resolve([]),
+        includeMetadata?searchReadByIds("math_method_tag_aliases","id,method_tag_id,alias",["id"],"method_tag_id",
+          tagIds(methodMap,names.method)):Promise.resolve([])
+      ]);
+      if(!active())return null;
+      const textMap=new Map(texts.map(row=>[row.id,row]));
+      const ca=searchValuesByKey(contentAliases,"content_tag_id","alias"),ma=searchValuesByKey(methodAliases,"method_tag_id","alias");
+      const ids=new Set(),counts={problem:0,solution:0};
+      for(const result of results){
+        const {problem,set}=result,parts=[];
+        const add=(label,values)=>{for(const value of values)if(value!=null&&String(value).trim())parts.push({label,text:problemKeywordNormalize(value)});};
+        const row=textMap.get(result.id);
+        if(row?.problem_set_id===set.id)for(const role of roles){
+          if(!problemTextEligible(row,role,criteria.keywordConfirmed))continue;
+          counts[role]++;
+          add((role==="problem"?"問題文":"解答文")+"（"+row[role+"_text_status"]+"）",[row[role+"_text"]]);
+        }
+        if(includeMetadata){
+          add("出典・管理番号",[set.set_code,set.year,set.year!=null?set.year+"年度":null,set.source_type,
+            set.source_type==="大学入試"?result.university:null,problem.problem_code,problem.original_label,"第"+problem.order_no+"問"]);
+          add("分野・中分類",[names.fields.get(problem.primary_field_id),names.middle.get(problem.middle_category_id),...result.related.filter(x=>x!=="名称未設定")]);
+          const ct=[...(contentMap.get(result.id)||[])].filter(id=>names.content.has(id));
+          const mt=[...(methodMap.get(result.id)||[])].filter(id=>names.method.has(id));
+          add("内容タグ",ct.map(id=>names.content.get(id)));add("解法タグ",mt.map(id=>names.method.get(id)));
+          add("内容タグの別名",ct.flatMap(id=>[...(ca.get(id)||[])]));add("解法タグの別名",mt.flatMap(id=>[...(ma.get(id)||[])]));
+        }
+        const byTerm=terms.map(term=>parts.filter(part=>part.text.includes(term)));
+        if(!byTerm.every(matches=>matches.length))continue;
+        result.keywordReasons=[...new Set(byTerm.flat().map(part=>part.label))];
+        ids.add(result.id);
+      }
+      const coverage=roles.length?"条件に合う"+results.length+"題のうち、検索対象テキストあり："+roles.map(role=>
+        (role==="problem"?"問題文":"解答文")+" "+counts[role]+"題").join("／")+"。テキスト未作成の画像は検索できません。":"登録情報・タグ・別名のみ検索しました。";
+      return {ids,coverage};
     }
 
     function renderSearchPage() {
@@ -2287,6 +2378,10 @@
           const p = document.createElement("p");
           p.textContent = line;
           card.appendChild(p);
+        }
+        if(result.keywordReasons?.length){
+          const reason=document.createElement("p");reason.className="search-keyword-reason";
+          reason.textContent="キーワード一致："+result.keywordReasons.join("、");card.appendChild(reason);
         }
         if (result.requiresReview) {
           const badge = document.createElement("p");
@@ -4632,7 +4727,11 @@
     });
 
     searchUI("submit").addEventListener("click", runProblemSearch);
+    searchUI("keyword").addEventListener("keydown",event=>{
+      if(event.key==="Enter"&&!event.isComposing&&!searchUI("submit").disabled){event.preventDefault();runProblemSearch();}
+    });
     searchUI("clear").addEventListener("click", () => {
+      resetProblemKeyword();
       for (const id of ["source","year","university","field","middle-category","difficulty"]) searchUI(id).value = "";
       searchUI("field-scope").value = "primary";
       searchUI("tag-mode").value = "AND";
